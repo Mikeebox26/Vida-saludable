@@ -89,6 +89,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("agenda_enabled", v).apply()
 
     /** Último evento que ya sonó (id@inicio), para no repetirlo. */
+    /** Alarmas que ya sonaron ("idEvento@inicio"). Evita que un evento vuelva a sonar. */
+    var firedEvents: Set<String>
+        get() = HashSet(sp.getStringSet("fired_events", emptySet()) ?: emptySet())
+        set(v) = sp.edit().putStringSet("fired_events", HashSet(v)).apply()
+
     var lastFiredEvent: String
         get() = sp.getString("last_fired_event", "") ?: ""
         set(v) = sp.edit().putString("last_fired_event", v).apply()
@@ -167,7 +172,7 @@ class Prefs(context: Context) {
 
     companion object {
         const val PAUSE_MS = 15 * 60 * 1000L
-        const val EVENT_WAIT_MS = 3 * 60 * 1000L
+        const val EVENT_WAIT_MS = 2 * 60 * 1000L
         const val UNLOCK_WAIT_MS = 24 * 60 * 60 * 1000L
         const val DEFAULT_KEYWORDS = "porn,porno,xxx,hentai,nsfw,desnuda,desnudas,nudes,onlyfans,xvideos,xnxx,pornhub"
     }

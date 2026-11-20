@@ -82,7 +82,10 @@ class MainActivity : Activity() {
                     startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: Exception) {}
             })
-            if (prefs.agendaEnabled) banner.addView(primaryButton("📋 Mi rutina de hoy", filled = false) { showToday() })
+            if (prefs.agendaEnabled) {
+                banner.addView(primaryButton("📋 Mi rutina de hoy", filled = false) { showToday() })
+                banner.addView(primaryButton("➕ Programar un evento", filled = false) { startActivity(Intent(this, NewEventActivity::class.java)) })
+            }
             banner.addView(primaryButton("Terminar con PIN", filled = false) { startActivity(Intent(this, UsageActivity::class.java)) })
             content.addView(banner)
             // En modo investigación la pantalla de inicio solo muestra este botón.
@@ -160,7 +163,7 @@ class MainActivity : Activity() {
         c.addView(cardHeader("📅", "Agenda con alarma", on))
         c.addView(label(
             "Lee los eventos de tu Google Calendar. A la hora de cada uno, el teléfono muestra el evento en toda la pantalla, " +
-                "lo lee en voz alta y no te deja salir hasta marcar el check, que se habilita a los 3 minutos.",
+                "lo lee en voz alta y no te deja salir hasta marcar el check, que se habilita a los 2 minutos.",
             14f, Ui.MUTED,
         ).apply { setPadding(0, dp(8), 0, 0) })
         when {
@@ -187,6 +190,7 @@ class MainActivity : Activity() {
                 val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                 events.forEach { c.addView(label("• ${fmt.format(Date(it.begin))}  ${it.title}", 14f, Ui.MUTED)) }
                 c.addView(primaryButton("📋 Ver mi rutina de hoy") { showToday() })
+                c.addView(primaryButton("➕ Programar un evento", filled = false) { startActivity(Intent(this, NewEventActivity::class.java)) })
                 c.addView(android.widget.Switch(this).apply {
                     text = "Sonar cuando llega el recordatorio del calendario (no solo a la hora del evento)"
                     isChecked = prefs.alarmAtReminder
