@@ -31,16 +31,24 @@ class GuardAccessibilityService : AccessibilityService() {
     private var currentPkg: String? = null
     private val lastTimeCheck = HashMap<String, Long>()
     private val handler = Handler(Looper.getMainLooper())
+    private var tickCount = 0
     private val ticker = object : Runnable {
         override fun run() {
-            currentPkg?.let { if (prefs.limits.containsKey(it) || Usage.isResearchMode(prefs)) checkTime(it, force = true) }
+            val research = Usage.isResearchMode(prefs)
+            if (!research) allowedCache.clear()
+            tickCount++
+            // En modo investigación se revisa cada 3 s; los límites, cada 30 s.
+            currentPkg?.let {
+                if (research) checkTime(it, force = true)
+                else if (tickCount % 10 == 0 && prefs.limits.containsKey(it)) checkTime(it, force = true)
+            }
             syncOwner(force = false)
             val t = SystemClock.uptimeMillis()
             if (t - lastAgendaSchedule > 10 * 60_000) {
                 lastAgendaSchedule = t
                 Thread { try { Agenda.scheduleNext(this@GuardAccessibilityService) } catch (_: Exception) {} }.start()
             }
-            handler.postDelayed(this, 30_000)
+            handler.postDelayed(this, 3_000)
         }
     }
 
@@ -89,7 +97,10 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName) return
+        if (pkg == packageName) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) currentPkg = pkg
+            return
+        }
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             ensureFilter()
@@ -101,11 +112,11 @@ class GuardAccessibilityService : AccessibilityService() {
         // Apps de préstamos rápidos ("gota a gota" digital) y de citas: bloqueadas completas.
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (isLoanApp(pkg)) {
-                block("Las apps de préstamos rápidos están bloqueadas.", goHome = true)
+                block("Las apps de préstamos rápidos están bloqueadas.", goHome = true, pkg = pkg)
                 return
             }
             if (isDatingApp(pkg)) {
-                block("Las apps de citas y \"chat de amor\" están bloqueadas.", goHome = true)
+                block("Las apps de citas y \"chat de amor\" están bloqueadas.", goHome = true, pkg = pkg)
                 return
             }
         }
@@ -116,13 +127,13 @@ class GuardAccessibilityService : AccessibilityService() {
 
         // Apps que solo sirven para navegar en privado: se bloquean completas.
         if (pkg in PRIVATE_ONLY_APPS) {
-            block("Esta app solo navega en modo privado.", goHome = true)
+            block("Esta app solo navega en modo privado.", goHome = true, pkg = pkg)
             return
         }
 
         // Apps de "chat de amor", citas y videochat con desconocidos: se bloquean completas.
         if (isDatingApp(pkg)) {
-            block("Las apps de citas y \"chat de amor\" están bloqueadas.", goHome = true)
+            block("Las apps de citas y \"chat de amor\" están bloqueadas.", goHome = true, pkg = pkg)
             return
         }
 
@@ -228,8 +239,9 @@ class GuardAccessibilityService : AccessibilityService() {
     private fun checkTime(pkg: String, force: Boolean): Boolean {
         if (pkg == packageName || pkg == "com.android.systemui") return false
         if (Usage.isResearchMode(prefs)) {
-            if (!Usage.allowedDuringResearch(this, prefs, pkg)) {
-                block("Modo investigación hasta medianoche: se acabó el tiempo de hoy. Solo el navegador para estudiar.", goHome = true)
+            val allowed = allowedCache.getOrPut(pkg) { Usage.allowedDuringResearch(this, prefs, pkg) }
+            if (!allowed) {
+                block("Modo investigación hasta medianoche: se acabó el tiempo de hoy. Solo el navegador para estudiar.", goHome = true, pkg = pkg)
                 return true
             }
             return false
@@ -242,7 +254,7 @@ class GuardAccessibilityService : AccessibilityService() {
             Usage.startResearchMode(prefs, pkg)
             refreshScope()
             syncOwner(force = true)
-            block("Se acabó el tiempo de ${Scope.label(this, pkg)} por hoy. Empieza el modo investigación.", goHome = true)
+            block("Se acabó el tiempo de ${Scope.label(this, pkg)} por hoy. Empieza el modo investigación.", goHome = true, pkg = pkg)
             return true
         }
         return false
@@ -261,6 +273,8 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private var lastAgendaSchedule = 0L
+
+    private val allowedCache = HashMap<String, Boolean>()
 
     private var lastOwnerSync = 0L
     private var lastOwnerResearch: Boolean? = null
@@ -360,17 +374,35 @@ class GuardAccessibilityService : AccessibilityService() {
         return true
     }
 
-    private fun block(reason: String, goHome: Boolean) {
+    private fun block(reason: String, goHome: Boolean, pkg: String? = null) {
         val now = SystemClock.uptimeMillis()
+        if (goHome) {
+            // Apps bloqueadas: siempre se actúa, sin esperar, para que no se pueda tocar nada de ellas.
+            performGlobalAction(GLOBAL_ACTION_HOME)
+            showBlocked(reason, pkg)
+            if (pkg != null) handler.postDelayed({ closeApp(pkg) }, 700)
+            lastAction = now
+            return
+        }
         if (now - lastAction < 1500) return
         lastAction = now
         performGlobalAction(GLOBAL_ACTION_BACK)
-        if (goHome) performGlobalAction(GLOBAL_ACTION_HOME)
+        showBlocked(reason, null)
+    }
+
+    private fun showBlocked(reason: String, pkg: String?) {
         startActivity(
             Intent(this, BlockedActivity::class.java)
                 .putExtra(BlockedActivity.EXTRA_REASON, reason)
+                .putExtra(BlockedActivity.EXTRA_APP, pkg?.let { Scope.label(this, it) })
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         )
+    }
+
+    /** Cierra la app bloqueada en segundo plano (y con control total, la pone en pausa). */
+    private fun closeApp(pkg: String) {
+        try { getSystemService(android.app.ActivityManager::class.java).killBackgroundProcesses(pkg) } catch (_: Exception) {}
+        if (Owner.isOwner(this)) Thread { try { Owner.sync(this) } catch (_: Exception) {} }.start()
     }
 
     /** Si el filtro debería estar encendido y se cayó, lo vuelve a encender. */
