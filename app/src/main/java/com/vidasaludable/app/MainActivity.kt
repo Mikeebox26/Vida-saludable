@@ -77,7 +77,15 @@ class MainActivity : Activity() {
                     "(sin YouTube, redes ni juegos) y las apps esenciales.",
                 14f, Ui.TEXT,
             ).apply { setPadding(0, dp(6), 0, 0) })
+            banner.addView(primaryButton("🔎 Abrir navegador para investigar") {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {}
+            })
+            banner.addView(primaryButton("Terminar con PIN", filled = false) { startActivity(Intent(this, UsageActivity::class.java)) })
             content.addView(banner)
+            // En modo investigación la pantalla de inicio solo muestra este botón.
+            return
         }
 
         // Filtros
@@ -114,6 +122,23 @@ class MainActivity : Activity() {
         content.addView(usage)
 
         agendaCard()
+
+        // Pantalla de inicio con iconos grises
+        val home = card()
+        val isHome = LauncherActivity.isDefaultHome(this)
+        home.addView(cardHeader("🔒", "Iconos grises", isHome))
+        home.addView(label(
+            "Usa Vida Saludable como pantalla de inicio: las apps bloqueadas se ven grises y transparentes, con candado. " +
+                "No hace falta quitar tu cuenta de Google.",
+            14f, Ui.MUTED,
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        home.addView(primaryButton(if (isHome) "Ver mi inicio" else "Elegir como pantalla de inicio", filled = !isHome) {
+            if (isHome) startActivity(Intent(this, LauncherActivity::class.java)) else {
+                Toast.makeText(this, "Elige \"Inicio Vida Saludable\" como app de inicio", Toast.LENGTH_LONG).show()
+                LauncherActivity.openHomeSettings(this)
+            }
+        })
+        content.addView(home)
     }
 
     // ---------- Agenda con alarma ----------

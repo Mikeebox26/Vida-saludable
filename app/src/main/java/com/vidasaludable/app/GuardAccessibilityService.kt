@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -187,12 +189,17 @@ class GuardAccessibilityService : AccessibilityService() {
         val watchIncognito = Commitment.active(prefs)
         var incognito = false
         var url: String? = null
+        var urlNode: AccessibilityNodeInfo? = null
         walk(root, 0) { node ->
             val id = node.viewIdResourceName?.lowercase() ?: ""
             if (watchIncognito && INCOGNITO_IDS.any { id.contains(it) }) incognito = true
             val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase()
             if (watchIncognito && txt.isNotBlank() && INCOGNITO_SCREEN_PHRASES.any { txt.contains(it) }) incognito = true
-            if (url == null && URL_BAR_IDS.any { id.endsWith(it) }) url = node.text?.toString()
+            if (url == null && URL_BAR_IDS.any { id.endsWith(it) }) {
+                url = node.text?.toString()
+                @Suppress("DEPRECATION")
+                urlNode = AccessibilityNodeInfo.obtain(node)
+            }
             !incognito
         }
         if (incognito) {
@@ -208,8 +215,50 @@ class GuardAccessibilityService : AccessibilityService() {
             val lower = u.lowercase()
             val host = lower.substringAfter("://").substringBefore('/').substringBefore('?')
             if ((host.contains('.') && Blocklist.isEntertainment(host)) || Blocklist.ENTERTAINMENT_WORDS.any { lower.contains(it) }) {
-                block("Modo investigación: el navegador es solo para estudiar e investigar hoy.", goHome = false)
+                replaceTab(root.packageName?.toString(), urlNode)
             }
+        }
+    }
+
+    private var lastTabReplace = 0L
+
+    /**
+     * Modo investigación: en vez de cerrar el navegador, la pestaña de entretenimiento
+     * se cambia por una página nueva de búsqueda (Google con SafeSearch).
+     */
+    private fun replaceTab(pkg: String?, urlNode: AccessibilityNodeInfo?) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastTabReplace < 2500) return
+        lastTabReplace = now
+        android.widget.Toast.makeText(this, "📚 Modo investigación: esa página no. Te abrí una pestaña nueva.", android.widget.Toast.LENGTH_SHORT).show()
+        val target = "https://www.google.com/"
+        // 1) Escribir la dirección nueva en la barra del mismo navegador (Android 11+).
+        if (urlNode != null && Build.VERSION.SDK_INT >= 30) {
+            urlNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            handler.postDelayed({
+                val ok = try {
+                    val field = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                    if (field != null && field.isEditable) {
+                        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, target) }
+                        field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) &&
+                            field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                    } else false
+                } catch (_: Exception) { false }
+                if (!ok) openNewTab(pkg, target)
+            }, 350)
+            return
+        }
+        openNewTab(pkg, target)
+    }
+
+    private fun openNewTab(pkg: String?, url: String) {
+        val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(android.provider.Browser.EXTRA_CREATE_NEW_TAB, true)
+            .putExtra(android.provider.Browser.EXTRA_APPLICATION_ID, packageName)
+        if (pkg != null) i.setPackage(pkg)
+        try { startActivity(i) } catch (_: Exception) {
+            try { startActivity(i.setPackage(null)) } catch (_: Exception) { performGlobalAction(GLOBAL_ACTION_BACK) }
         }
     }
 
@@ -575,6 +624,13 @@ class GuardAccessibilityService : AccessibilityService() {
             pkg == "com.google.android.permissioncontroller"
 
     companion object {
+        /** Apps de citas y préstamos: siempre bloqueadas. */
+        fun alwaysBlocked(pkg: String): Boolean {
+            val p = pkg.lowercase()
+            return pkg in DATING_APPS || pkg in LOAN_APPS || pkg in PRIVATE_ONLY_APPS ||
+                DATING_HINTS.any { p.contains(it) } || LOAN_HINTS.any { p.contains(it) }
+        }
+
         @Volatile var running = false
         @Volatile var instance: GuardAccessibilityService? = null
 
