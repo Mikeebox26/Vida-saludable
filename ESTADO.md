@@ -1,0 +1,24 @@
+# Estado del proyecto
+**Repo:** github.com/Mikeebox26/vida-saludable (privado, guardado en el proyecto). Kotlin sin androidx, minSdk 26, paquete `com.vidasaludable.app`.
+**Build:** GitHub Actions compila en cada PR; al fusionar en main crea Release `v0.2.<run>` con APK. La nube no puede bajar el SDK de Android (403): no compila local, usar CI. Llave fija `keystore/debug.keystore` (se instala encima).
+**Celular:** Oppo (ColorOS), Brave y Chrome. Sin computador vinculado al proyecto, pero Mateo ya usa ADB.
+**Última versión (2026-11-20):** v0.2.16 — https://github.com/Mikeebox26/Vida-saludable/releases
+
+## Qué hace hoy
+- Inicio con tarjetas: Filtros, Uso del tiempo, Agenda con alarma.
+- Filtro DNS (VpnService solo DNS, upstream CleanBrowsing Family, SafeSearch/YouTube restringido; bloquea adultos, citas, préstamos, DoH). Solo se apaga con PIN.
+- Guardián (AccessibilityService): cierra incógnito, bloquea URLs/palabras, salta anuncios sugestivos y de préstamos en YouTube/FB/IG/TikTok, bloquea apps de citas y préstamos, protege Ajustes con PIN. Bancos nunca: solo ve su nombre.
+- Uso del tiempo: % y tiempo por app, límite diario (subir pide PIN). Al agotarse o a mano: modo investigación hasta medianoche (permitidos: navegador sin entretenimiento, llamadas, mensajes/WhatsApp, bancos, mapas — elección de Mateo).
+- Bloqueo: HOME inmediato + pantalla gris con frases + killBackgroundProcesses; revisión cada 3 s en modo investigación.
+- Control total opcional (device owner vía `adb shell dpm set-device-owner com.vidasaludable.app/.AdminReceiver`, requiere quitar cuentas): apps suspendidas grises con candado, Chrome sin incógnito, VPN fija, sin desinstalar, lock task en alarma. Se quita con PIN.
+- Agenda: lee Google Calendar (CalendarContract), alarma a pantalla completa con voz, check tras 5 min, botón de emergencia.
+- Actualizador en la app con token fine-grained de solo lectura.
+
+## Problema abierto
+Mateo reporta (v0.2.16) que las apps "siguen abriéndose normal". No verificado aún: ¿instaló 0.2.16?, ¿guardián activo tras actualizar?, ¿modo investigación activo?, ¿activó control total? Restricted settings se resolvió con ADB `appops set ... ACCESS_RESTRICTED_SETTINGS allow`.
+
+## Meta
+Detox digital y dejar porno/adicción al celular: que sea muy difícil saltarse los bloqueos (gris con candado, sin poder interactuar), solo navegador para investigar cuando se agota el tiempo, calendario que obliga a cumplir lo planeado.
+
+## Regla de trabajo
+Antes de cada tarea nueva, analizar el código de la versión actual (main y última Release) y escribir la causa probable antes de programar.
