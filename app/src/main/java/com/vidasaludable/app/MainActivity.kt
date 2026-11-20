@@ -77,7 +77,15 @@ class MainActivity : Activity() {
                     "(sin YouTube, redes ni juegos) y las apps esenciales.",
                 14f, Ui.TEXT,
             ).apply { setPadding(0, dp(6), 0, 0) })
+            banner.addView(primaryButton("🔎 Abrir navegador para investigar") {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {}
+            })
+            banner.addView(primaryButton("Terminar con PIN", filled = false) { startActivity(Intent(this, UsageActivity::class.java)) })
             content.addView(banner)
+            // En modo investigación la pantalla de inicio solo muestra este botón.
+            return
         }
 
         // Filtros
