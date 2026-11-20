@@ -663,6 +663,8 @@ class GuardAccessibilityService : AccessibilityService() {
             android.graphics.PixelFormat.OPAQUE,
         )
         val view = BlockedView.create(this, reason, pkg?.let { Scope.label(this, it) }) { hideOverlay(goHome = true) }
+        // La frase se ve 3 segundos y la capa se quita sola (la app ya quedó cerrada detrás).
+        handler.postDelayed({ if (overlay === view) hideOverlay(goHome = true) }, BlockedView.SHOW_MS)
         try {
             wm.addView(view, lp)
             overlay = view

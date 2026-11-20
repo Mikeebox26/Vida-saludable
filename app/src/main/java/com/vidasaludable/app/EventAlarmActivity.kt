@@ -26,7 +26,7 @@ import java.util.Locale
 
 /**
  * Alarma a pantalla completa de un evento del calendario. Lee el evento en voz alta y no deja
- * salir hasta marcar el check, que solo se habilita pasados 5 minutos.
+ * salir hasta marcar el check, que solo se habilita pasados 3 minutos.
  */
 class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 

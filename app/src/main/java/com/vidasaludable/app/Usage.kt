@@ -87,6 +87,9 @@ object Usage {
     fun allowedDuringResearch(context: Context, prefs: Prefs, pkg: String): Boolean {
         if (pkg == context.packageName || pkg == "android" || pkg == "com.android.systemui") return true
         if (pkg in launchers(context) || pkg in keyboards(context)) return true
+        // Teclados (también el "teclado seguro" de Oppo/ColorOS que sale al escribir el PIN).
+        val p = pkg.lowercase()
+        if (p.contains("keyboard") || p.contains("inputmethod") || p.contains(".ime") || p.contains("swiftkey") || p.contains("gboard")) return true
         if (pkg in Scope.SETTINGS_PACKAGES || pkg.contains("settings") || pkg.contains("packageinstaller")) return true
         if (pkg in Scope.browsers(context) && pkg !in GuardAccessibilityService.PRIVATE_ONLY_APPS) return true
         val mode = prefs.exceptionsMode

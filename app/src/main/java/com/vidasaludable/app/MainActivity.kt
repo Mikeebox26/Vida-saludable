@@ -124,6 +124,16 @@ class MainActivity : Activity() {
 
         agendaCard()
 
+        // Alimentación
+        val food = card()
+        food.addView(cardHeader("🥗", "Alimentación", null))
+        food.addView(label(
+            "Consejos según tu edad, peso y enfermedades tuyas o de tu familia (azúcar, presión, colesterol…).",
+            14f, Ui.MUTED,
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        food.addView(primaryButton("Ver consejos de alimentación") { startActivity(Intent(this, NutritionActivity::class.java)) })
+        content.addView(food)
+
         // Pantalla de inicio con iconos grises
         val home = card()
         val isHome = LauncherActivity.isDefaultHome(this)
@@ -150,7 +160,7 @@ class MainActivity : Activity() {
         c.addView(cardHeader("📅", "Agenda con alarma", on))
         c.addView(label(
             "Lee los eventos de tu Google Calendar. A la hora de cada uno, el teléfono muestra el evento en toda la pantalla, " +
-                "lo lee en voz alta y no te deja salir hasta marcar el check, que se habilita a los 5 minutos.",
+                "lo lee en voz alta y no te deja salir hasta marcar el check, que se habilita a los 3 minutos.",
             14f, Ui.MUTED,
         ).apply { setPadding(0, dp(8), 0, 0) })
         when {
