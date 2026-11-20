@@ -19,6 +19,7 @@ object Scope {
         "com.android.permissioncontroller", "com.google.android.permissioncontroller",
         "com.coloros.safecenter", "com.oplus.safecenter",
         "com.coloros.securitypermission", "com.oplus.securitypermission",
+        "com.android.vpndialogs",
     )
 
     /** Palabras en el nombre del paquete que delatan una app financiera: nunca se vigila. */

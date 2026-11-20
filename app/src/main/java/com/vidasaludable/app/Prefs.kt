@@ -55,6 +55,35 @@ class Prefs(context: Context) {
         get() = sp.getLong("allow_installer_until", 0L)
         set(v) = sp.edit().putLong("allow_installer_until", v).apply()
 
+    /** Límite diario por app en minutos (paquete -> minutos). */
+    var limits: Map<String, Int>
+        get() = (sp.getString("limits", "") ?: "").split(";").mapNotNull {
+            val parts = it.split("=")
+            if (parts.size == 2) parts[1].toIntOrNull()?.let { m -> parts[0] to m } else null
+        }.toMap()
+        set(v) = sp.edit().putString("limits", v.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
+
+    /** Día (aaaa-mm-dd) en que se activó el modo investigación. */
+    var researchDay: String
+        get() = sp.getString("research_day", "") ?: ""
+        set(v) = sp.edit().putString("research_day", v).apply()
+
+    /** App que agotó su tiempo y activó el modo investigación. */
+    var researchTrigger: String
+        get() = sp.getString("research_trigger", "") ?: ""
+        set(v) = sp.edit().putString("research_trigger", v).apply()
+
+    /** Qué sigue funcionando en modo investigación: 0 llamadas+mensajes+bancos+mapas, 1 llamadas+bancos, 2 solo navegador. */
+    var exceptionsMode: Int
+        get() = sp.getInt("exceptions_mode", 0)
+        set(v) = sp.edit().putInt("exceptions_mode", v).apply()
+
+    /** Protección en pausa con el PIN (o no hay PIN que la proteja). */
+    val isPaused: Boolean get() = System.currentTimeMillis() < unlockedUntil
+
+    /** True cuando cambiar algo sensible debe pedir el PIN. */
+    val needsPin: Boolean get() = hasPin && !isPaused
+
     /** True cuando la protección está activa y no en pausa. */
     val isLocked: Boolean
         get() {
