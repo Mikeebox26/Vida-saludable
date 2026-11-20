@@ -17,6 +17,12 @@ object Blocklist {
         "pornpics.com", "sxyprn.com", "noodlemagazine.com", "porndig.com", "tnaflix.com",
         "4tube.com", "porntube.com", "slutload.com", "drtuber.com", "sunporno.com", "fuq.com",
         "ixxx.com", "lobstertube.com", "pornone.com", "javhd.com", "javlibrary.com", "missav.com",
+        // Citas y "chat de amor".
+        "tinder.com", "gotinder.com", "bumble.com", "badoo.com", "tantanapp.com", "hily.com", "lovoo.com",
+        "skout.com", "tagged.com", "meetic.com", "okcupid.com", "pof.com", "plentyoffish.com", "zoosk.com",
+        "azarlive.com", "chamet.live", "livu.me", "holla.world", "tango.me", "meetme.com", "grindr.com",
+        "jaumo.com", "happn.com", "mocospace.com", "chatroulette.com", "omegle.com", "ome.tv", "chatrandom.com",
+        "camsurf.com", "emeraldchat.com", "monkey.app", "shagle.com", "coomeet.com",
         // Servidores de DNS cifrado (DoH): si un navegador los usa, se salta el filtro.
         "dns.google", "dns.google.com", "cloudflare-dns.com", "mozilla.cloudflare-dns.com",
         "chrome.cloudflare-dns.com", "one.one.one.one", "dns.quad9.net", "dns9.quad9.net",

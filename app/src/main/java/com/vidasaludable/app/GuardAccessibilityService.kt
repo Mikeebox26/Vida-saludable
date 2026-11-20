@@ -101,6 +101,12 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Apps de "chat de amor", citas y videochat con desconocidos: se bloquean completas.
+        if (isDatingApp(pkg)) {
+            block("Las apps de citas y \"chat de amor\" están bloqueadas.", goHome = true)
+            return
+        }
+
         // Clic en "Nueva pestaña de incógnito" u opciones parecidas.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg !in games && !isSettingsLike(pkg)) {
             val clicked = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
@@ -112,7 +118,8 @@ class GuardAccessibilityService : AccessibilityService() {
 
         // Evitar revisar la pantalla demasiadas veces por segundo.
         val now = SystemClock.uptimeMillis()
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && now - lastScan < 350) return
+        val minGap = if (pkg in SOCIAL_APPS) 700 else 350
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && now - lastScan < minGap) return
         lastScan = now
 
         val root = rootInActiveWindow ?: return
@@ -120,6 +127,7 @@ class GuardAccessibilityService : AccessibilityService() {
             when {
                 isSettingsLike(pkg) -> if ((prefs.isLocked || protectFilter()) && !updating()) checkSettings(pkg, root)
                 pkg in games -> checkGame(root)
+                pkg in SOCIAL_APPS -> checkSocialAds(root)
                 pkg in browsers || pkg in BROWSERS -> checkBrowser(root)
             }
         } finally {
@@ -220,6 +228,69 @@ class GuardAccessibilityService : AccessibilityService() {
         return false
     }
 
+    private var lastAdHandled = 0L
+
+    /**
+     * YouTube, Facebook, Instagram, TikTok: si en pantalla hay un anuncio ("Patrocinado", "Publicidad"…)
+     * con texto sugestivo (chat de amor, chicas solteras, citas…), lo salta. Primero intenta el botón
+     * "Saltar"; si no hay, pasa al siguiente contenido; si el anuncio sigue ahí, sale de la pantalla.
+     */
+    private fun checkSocialAds(root: AccessibilityNodeInfo) {
+        var ad = false
+        var suggestive = false
+        var skip: AccessibilityNodeInfo? = null
+        var scrollable: AccessibilityNodeInfo? = null
+        val userWords = prefs.keywords
+        walk(root, 0) { node ->
+            val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase().trim()
+            val id = node.viewIdResourceName?.lowercase() ?: ""
+            if (txt.isNotEmpty()) {
+                if (AD_MARKERS.any { txt == it || txt.startsWith("$it ") || txt.startsWith("$it·") || txt.contains(" · $it") }) ad = true
+                if (SUGGESTIVE_AD.containsMatchIn(txt) || userWords.any { txt.contains(it) }) suggestive = true
+                if (skip == null && SKIP_PHRASES.any { txt.startsWith(it) }) {
+                    @Suppress("DEPRECATION")
+                    skip = AccessibilityNodeInfo.obtain(clickableSelfOrParent(node) ?: node)
+                }
+            }
+            if (id.contains("skip_ad") || id.contains("ad_badge") || id.contains("ad_text")) ad = true
+            if (scrollable == null && node.isScrollable) {
+                @Suppress("DEPRECATION")
+                scrollable = AccessibilityNodeInfo.obtain(node)
+            }
+            true
+        }
+        if (!(ad && suggestive)) return
+        val now = SystemClock.uptimeMillis()
+        if (now - lastAction < 1200) return
+        lastAction = now
+        val retry = now - lastAdHandled < 4000
+        lastAdHandled = now
+        val done = when {
+            skip != null -> skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            !retry && scrollable != null -> scrollable!!.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            else -> false
+        }
+        if (!done) performGlobalAction(GLOBAL_ACTION_BACK)
+        android.widget.Toast.makeText(this, "🌿 Anuncio sugestivo saltado", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun clickableSelfOrParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var n: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (n != null && depth < 4) {
+            if (n.isClickable) return n
+            n = n.parent
+            depth++
+        }
+        return null
+    }
+
+    private fun isDatingApp(pkg: String): Boolean {
+        if (pkg in DATING_APPS) return true
+        val p = pkg.lowercase()
+        return DATING_HINTS.any { p.contains(it) }
+    }
+
     /** Durante una actualización iniciada desde la app, se permite el instalador. */
     private fun updating() = System.currentTimeMillis() < prefs.allowInstallerUntil
 
@@ -273,6 +344,41 @@ class GuardAccessibilityService : AccessibilityService() {
             "com.opera.gx", "com.heytap.browser", "com.coloros.browser", "com.android.browser",
             "com.kiwibrowser.browser", "com.vivaldi.browser", "com.duckduckgo.mobile.android",
             "com.UCMobile.intl", "com.mi.globalbrowser",
+        )
+
+        val SOCIAL_APPS = setOf(
+            "com.google.android.youtube", "com.google.android.apps.youtube.music", "app.revanced.android.youtube",
+            "com.facebook.katana", "com.facebook.lite", "com.instagram.android", "com.instagram.lite",
+            "com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.zhiliaoapp.musically.go",
+            "com.snapchat.android", "com.twitter.android", "com.pinterest",
+        )
+
+        val DATING_APPS = setOf(
+            "com.tinder", "com.bumble.app", "com.badoo.mobile", "com.p1.mobile.putong", "com.lovoo.android",
+            "co.hinge.app", "com.hily.app", "com.skout.android", "com.taggedapp", "com.mico", "com.azarlive.android",
+            "sg.bigo.live", "com.grindrapp.android", "com.okcupid.okcupid", "com.match.android.matchmobile",
+            "com.pof.android", "com.zoosk.zoosk", "com.meetme.android", "com.myyearbook.m", "com.sgiggle.production",
+            "com.mocospace.android", "com.jaumo", "ru.mamba.client", "com.happn.app", "net.lovoo.android",
+        )
+
+        /** Nombres de paquete típicos de apps de videochat "de amor". */
+        val DATING_HINTS = listOf("dating", "chamet", "livu", "lovechat", "hotchat", "flirt", "holla", "meetu", "tumile")
+
+        /** Etiquetas de anuncio en YouTube, Facebook, Instagram y TikTok. */
+        val AD_MARKERS = listOf(
+            "patrocinado", "sponsored", "publicidad", "anuncio", "ad", "promocionado", "promoted",
+            "contenido patrocinado", "visitar anunciante", "visit advertiser", "instalar", "más información",
+        )
+
+        val SKIP_PHRASES = listOf("saltar", "omitir", "skip")
+
+        /** Frases típicas de anuncios sexuales disimulados. Se usan solo junto a una etiqueta de anuncio. */
+        val SUGGESTIVE_AD = Regex(
+            "(chat de amor|chatea con chicas|chicas (cerca|solteras|calientes|hermosas|reales|lindas)|" +
+                "mujeres solteras|solteras|conoce (chicas|mujeres|gente nueva)|citas (en l[ií]nea|online|calientes|para adultos)|" +
+                "encuentra (pareja|novia)|novia virtual|video ?chat|videollamada con|chat en vivo|live chat|" +
+                "\\bsexy\\b|\\bcaliente|\\bhot\\b|coquete|\\bflirt|\\bdating\\b|\\bsingles\\b|hookup|\\bligar\\b|\\bligue\\b|" +
+                "waifu|18\\+|solo adultos|adults? only|nsfw|desnud|lencer[ií]a|onlyfans|girls? near|lonely)"
         )
 
         val PRIVATE_ONLY_APPS = setOf(

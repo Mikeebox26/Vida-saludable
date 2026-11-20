@@ -64,7 +64,11 @@ object Scope {
 
     /** Todo lo que el guardián vigila. */
     fun watched(context: Context): Set<String> =
-        browsers(context) + games(context) + privateOnly(context) + SETTINGS_PACKAGES
+        browsers(context) + games(context) + privateOnly(context) + SETTINGS_PACKAGES +
+            installed(context).filter {
+                it in GuardAccessibilityService.SOCIAL_APPS || it in GuardAccessibilityService.DATING_APPS ||
+                    GuardAccessibilityService.DATING_HINTS.any { h -> it.lowercase().contains(h) }
+            }
 
     fun label(context: Context, pkg: String): String = try {
         val pm = context.packageManager
