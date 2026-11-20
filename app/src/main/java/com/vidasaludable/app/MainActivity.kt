@@ -193,6 +193,8 @@ class MainActivity : Activity() {
             })
         }
 
+        updatesCard()
+
         // Consejos
         val tips = card()
         tips.addView(label("Consejos para tu Oppo", 16f, Ui.TEXT, bold = true))
@@ -203,6 +205,74 @@ class MainActivity : Activity() {
             14f, Ui.MUTED,
         ).apply { setPadding(0, dp(8), 0, 0) })
         content.addView(tips)
+    }
+
+    private var updateStatus: String? = null
+    private var pendingRelease: Updater.Release? = null
+
+    private fun updatesCard() {
+        step("↻", "Actualizaciones", null, "Versión instalada: ${BuildConfig.VERSION_NAME}") {
+            if (prefs.githubToken.isNullOrBlank()) {
+                add(label(
+                    "Para descargar versiones nuevas de tu repositorio privado, pega aquí una clave de GitHub de solo lectura. Se guarda solo en este teléfono.",
+                    14f, Ui.MUTED,
+                ).apply { setPadding(0, dp(8), 0, 0) })
+                add(primaryButton("Pegar clave de GitHub") { askToken() })
+            } else {
+                updateStatus?.let { add(label(it, 14f, Ui.TEXT, bold = true).apply { setPadding(0, dp(8), 0, 0) }) }
+                val rel = pendingRelease
+                if (rel != null) add(primaryButton("Instalar ${rel.name}") { install(rel) })
+                else add(primaryButton("Buscar actualización") { checkUpdates() })
+                add(primaryButton("Cambiar clave de GitHub", filled = false) { askToken() })
+            }
+        }
+    }
+
+    private fun askToken() {
+        val input = EditText(this).apply {
+            hint = "github_pat_…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        }
+        AlertDialog.Builder(this).setTitle("Clave de GitHub (solo lectura)").setView(input)
+            .setPositiveButton("Guardar") { _, _ ->
+                val t = input.text.toString().trim()
+                if (t.isNotEmpty()) { prefs.githubToken = t; checkUpdates() }
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun checkUpdates() {
+        updateStatus = "Buscando…"; render()
+        Thread {
+            val r = Updater.check(this)
+            runOnUiThread {
+                pendingRelease = null
+                updateStatus = when (r) {
+                    is Updater.Result.Available -> { pendingRelease = r.release; "Hay una versión nueva: ${r.release.name}" }
+                    Updater.Result.UpToDate -> "Ya tienes la última versión ✅"
+                    Updater.Result.NeedsToken -> "La clave no funciona. Revisa que tenga permiso de lectura de \"Contents\" en vida-saludable."
+                    is Updater.Result.Error -> r.message
+                }
+                render()
+            }
+        }.start()
+    }
+
+    private fun install(rel: Updater.Release) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            prefs.allowInstallerUntil = System.currentTimeMillis() + 5 * 60 * 1000L
+            toast("Activa \"Permitir de esta fuente\" y vuelve a tocar Instalar.")
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        updateStatus = "Descargando ${rel.name}…"; render()
+        Thread {
+            val error = try { Updater.downloadAndInstall(this, rel); null } catch (e: Exception) { e.message }
+            runOnUiThread {
+                updateStatus = error?.let { "No se pudo actualizar: $it" } ?: "Confirma la instalación en la ventana de Android."
+                render()
+            }
+        }.start()
     }
 
     private fun header(done: Int) {

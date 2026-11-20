@@ -45,6 +45,16 @@ class Prefs(context: Context) {
             .split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
         set(v) = sp.edit().putString("keywords", v.joinToString(",")).apply()
 
+    /** Clave de GitHub de solo lectura para descargar actualizaciones del repositorio privado. */
+    var githubToken: String?
+        get() = sp.getString("github_token", null)
+        set(v) = sp.edit().putString("github_token", v).apply()
+
+    /** Hasta cuándo el guardián deja pasar el instalador (durante una actualización). */
+    var allowInstallerUntil: Long
+        get() = sp.getLong("allow_installer_until", 0L)
+        set(v) = sp.edit().putLong("allow_installer_until", v).apply()
+
     /** True cuando la protección está activa y no en pausa. */
     val isLocked: Boolean
         get() {

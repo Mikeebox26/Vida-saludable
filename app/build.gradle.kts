@@ -11,8 +11,11 @@ android {
         applicationId = "com.vidasaludable.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        buildConfigField("String", "UPDATE_REPO", "\"Mikeebox26/vida-saludable\"")
+        // En GitHub Actions la versión es el número de compilación, así el actualizador sabe cuál es más nueva.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "0.2.$run"
     }
 
     signingConfigs {
@@ -36,4 +39,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    buildFeatures { buildConfig = true }
 }

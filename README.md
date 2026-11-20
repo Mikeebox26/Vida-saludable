@@ -28,6 +28,15 @@ Nada sale del teléfono hacia servidores propios. No hay cuentas ni analíticas.
 
 Las actualizaciones se instalan encima de la versión anterior, porque todas se firman con la misma llave (`keystore/debug.keystore`).
 
+## Actualizar desde la app
+
+La tarjeta **Actualizaciones** busca la última versión en Releases, la descarga y abre el instalador de Android (un toque para confirmar). Como el repositorio es privado, la app necesita una clave de GitHub de solo lectura:
+
+1. En GitHub: Settings > Developer settings > Personal access tokens > **Fine-grained tokens** > Generate new token.
+2. Repository access: *Only select repositories* > `vida-saludable`.
+3. Permissions > Repository permissions > **Contents: Read-only**. Nada más.
+4. Copia la clave (`github_pat_…`) y pégala en la app con *Pegar clave de GitHub*.
+
 ## Límites conocidos
 
 - Ninguna app puede quitar anuncios concretos dentro de la app oficial de YouTube o de Instagram. El Modo restringido de YouTube sí se aplica.

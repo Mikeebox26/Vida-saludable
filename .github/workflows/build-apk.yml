@@ -27,8 +27,8 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: Vida Saludable 0.1.${{ github.run_number }}
+          tag_name: v0.2.${{ github.run_number }}
+          name: Vida Saludable 0.2.${{ github.run_number }}
           files: app/build/outputs/apk/debug/app-debug.apk
     permissions:
       contents: write

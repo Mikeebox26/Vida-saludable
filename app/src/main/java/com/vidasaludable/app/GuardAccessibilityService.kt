@@ -90,7 +90,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         try {
             when {
-                isSettingsLike(pkg) -> if (prefs.isLocked) checkSettings(root)
+                isSettingsLike(pkg) -> if (prefs.isLocked && !updating()) checkSettings(root)
                 pkg in games -> checkGame(root)
                 // Lo demás que Android nos entrega son navegadores (ver Scope).
                 else -> checkBrowser(root)
@@ -146,6 +146,9 @@ class GuardAccessibilityService : AccessibilityService() {
             block("La protección está bloqueada. Para cambiarla, abre Vida Saludable y usa tu PIN.", goHome = true)
         }
     }
+
+    /** Durante una actualización iniciada desde la app, se permite el instalador. */
+    private fun updating() = System.currentTimeMillis() < prefs.allowInstallerUntil
 
     /** Recorre el árbol de la pantalla. visit devuelve false para detenerse. */
     private fun walk(node: AccessibilityNodeInfo, depth: Int, visit: (AccessibilityNodeInfo) -> Boolean): Boolean {
