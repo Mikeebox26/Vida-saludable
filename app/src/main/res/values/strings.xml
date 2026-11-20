@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vida Saludable</string>
+    <string name="accessibility_label">Vida Saludable: guardián</string>
+    <string name="accessibility_description">Cierra las pestañas de incógnito o privadas, bloquea páginas con palabras prohibidas y evita que la protección se desactive sin tu PIN. No envía nada fuera del teléfono.</string>
+    <string name="admin_description">Impide desinstalar la app sin pasar por el PIN.</string>
+</resources>
