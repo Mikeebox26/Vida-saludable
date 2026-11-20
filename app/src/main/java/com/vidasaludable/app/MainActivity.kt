@@ -78,7 +78,7 @@ class MainActivity : Activity() {
                 })
                 if (!locked) add(primaryButton("Apagar filtro", filled = false) {
                     prefs.filterEnabled = false
-                    startService(Intent(this, FilterVpnService::class.java).setAction(FilterVpnService.ACTION_STOP))
+                    startService(Intent(this@MainActivity, FilterVpnService::class.java).setAction(FilterVpnService.ACTION_STOP))
                     content.postDelayed({ render() }, 500)
                 })
             }
@@ -151,7 +151,7 @@ class MainActivity : Activity() {
                     } })
                     val req = prefs.unlockRequestedAt
                     if (req == 0L) add(primaryButton("Olvidé el PIN: desbloquear en 24 horas", filled = false) {
-                        AlertDialog.Builder(this)
+                        AlertDialog.Builder(this@MainActivity)
                             .setMessage("Dentro de 24 horas podrás entrar 15 minutos sin PIN. Si cambias de opinión, puedes cancelarlo. ¿Seguro?")
                             .setPositiveButton("Sí") { _, _ -> prefs.unlockRequestedAt = System.currentTimeMillis(); render() }
                             .setNegativeButton("No", null).show()
