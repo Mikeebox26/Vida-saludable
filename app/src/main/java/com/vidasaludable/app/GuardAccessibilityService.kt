@@ -624,6 +624,13 @@ class GuardAccessibilityService : AccessibilityService() {
             pkg == "com.google.android.permissioncontroller"
 
     companion object {
+        /** Apps de citas y préstamos: siempre bloqueadas. */
+        fun alwaysBlocked(pkg: String): Boolean {
+            val p = pkg.lowercase()
+            return pkg in DATING_APPS || pkg in LOAN_APPS || pkg in PRIVATE_ONLY_APPS ||
+                DATING_HINTS.any { p.contains(it) } || LOAN_HINTS.any { p.contains(it) }
+        }
+
         @Volatile var running = false
         @Volatile var instance: GuardAccessibilityService? = null
 
