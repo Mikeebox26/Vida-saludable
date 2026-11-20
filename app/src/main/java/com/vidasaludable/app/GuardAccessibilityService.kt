@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -13,7 +15,9 @@ import android.view.accessibility.AccessibilityNodeInfo
  * Guardián: mira lo que hay en pantalla (solo en el teléfono, no envía nada) para
  *  1) cerrar pestañas de incógnito / privadas en los navegadores,
  *  2) salir de páginas cuya dirección tenga dominios o palabras prohibidas,
- *  3) impedir que se apague la protección desde Ajustes sin el PIN.
+ *  3) impedir que se apague la protección desde Ajustes sin el PIN,
+ *  4) controlar el tiempo por app y activar el modo investigación.
+ * De bancos y otras apps solo usa el nombre de la app que está abierta, nunca su contenido.
  */
 class GuardAccessibilityService : AccessibilityService() {
 
@@ -22,7 +26,17 @@ class GuardAccessibilityService : AccessibilityService() {
     private var lastAction = 0L
 
     private var games: Set<String> = emptySet()
+    private var browsers: Set<String> = emptySet()
     private var watched: Set<String> = emptySet()
+    private var currentPkg: String? = null
+    private val lastTimeCheck = HashMap<String, Long>()
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            currentPkg?.let { if (prefs.limits.containsKey(it) || Usage.isResearchMode(prefs)) checkTime(it, force = true) }
+            handler.postDelayed(this, 30_000)
+        }
+    }
 
     private val packagesChanged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = refreshScope()
@@ -38,20 +52,28 @@ class GuardAccessibilityService : AccessibilityService() {
             addDataScheme("package")
         })
         ensureFilter()
+        instance = this
+        handler.postDelayed(ticker, 30_000)
     }
 
-    /** Le dice a Android que solo nos entregue eventos de navegadores, juegos y Ajustes. */
-    private fun refreshScope() {
+    /**
+     * Le dice a Android qué apps nos entrega: navegadores, juegos y Ajustes. Si hay límites de tiempo,
+     * necesitamos saber qué app está abierta en general (solo su nombre).
+     */
+    fun refreshScope() {
         try {
             games = Scope.games(this)
+            browsers = Scope.browsers(this)
             watched = Scope.watched(this)
             val info = serviceInfo ?: return
-            info.packageNames = watched.toTypedArray()
+            info.packageNames = if (prefs.limits.isEmpty() && !Usage.isResearchMode(prefs)) watched.toTypedArray() else null
             serviceInfo = info
         } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
+        instance = null
+        handler.removeCallbacks(ticker)
         running = false
         try { unregisterReceiver(packagesChanged) } catch (_: Exception) {}
         super.onDestroy()
@@ -61,11 +83,17 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName || Scope.isFinance(pkg)) return
-        // Doble seguro: aunque Android nos entregue algo más, solo actuamos sobre lo vigilado.
-        if (pkg !in watched && !isSettingsLike(pkg)) return
+        if (pkg == packageName) return
 
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) ensureFilter()
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            ensureFilter()
+            currentPkg = pkg
+            if (checkTime(pkg, force = false)) return
+        }
+
+        // Del resto de apps (bancos, mensajes…) solo usamos el nombre de arriba: nunca su contenido.
+        if (Scope.isFinance(pkg)) return
+        if (pkg !in watched && !isSettingsLike(pkg)) return
 
         // Apps que solo sirven para navegar en privado: se bloquean completas.
         if (pkg in PRIVATE_ONLY_APPS) {
@@ -90,10 +118,9 @@ class GuardAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         try {
             when {
-                isSettingsLike(pkg) -> if (prefs.isLocked && !updating()) checkSettings(root)
+                isSettingsLike(pkg) -> if ((prefs.isLocked || protectFilter()) && !updating()) checkSettings(pkg, root)
                 pkg in games -> checkGame(root)
-                // Lo demás que Android nos entrega son navegadores (ver Scope).
-                else -> checkBrowser(root)
+                pkg in browsers || pkg in BROWSERS -> checkBrowser(root)
             }
         } finally {
             @Suppress("DEPRECATION") root.recycle()
@@ -118,6 +145,13 @@ class GuardAccessibilityService : AccessibilityService() {
         val u = url
         if (u != null && u.length > 3 && Blocklist.isBlockedUrl(u, prefs.keywords)) {
             block("Esta página está bloqueada.", goHome = false)
+            return
+        }
+        if (u != null && Usage.isResearchMode(prefs)) {
+            val host = u.lowercase().substringAfter("://").substringBefore('/').substringBefore('?')
+            if (host.contains('.') && Blocklist.isEntertainment(host)) {
+                block("Modo investigación: el navegador es solo para estudiar e investigar hoy.", goHome = false)
+            }
         }
     }
 
@@ -133,18 +167,57 @@ class GuardAccessibilityService : AccessibilityService() {
         if (hit) block("Anuncio inapropiado bloqueado.", goHome = false)
     }
 
-    private fun checkSettings(root: AccessibilityNodeInfo) {
+    /** El filtro de adultos solo se apaga con PIN: protegido siempre que haya PIN y no esté en pausa. */
+    private fun protectFilter() = prefs.filterEnabled && prefs.needsPin
+
+    private fun checkSettings(pkg: String, root: AccessibilityNodeInfo) {
+        // Ventana de Android para desconectar la VPN (la del aviso "conectado a VPN").
+        if (pkg == "com.android.vpndialogs") {
+            if (FilterVpnService.running && protectFilter()) {
+                block("El filtro solo se puede apagar desde Vida Saludable con tu PIN.", goHome = true)
+            }
+            return
+        }
         var touchesUs = false
         var dangerous = false
+        var vpn = false
         walk(root, 0) { node ->
             val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase()
             if (txt.contains("vida saludable")) touchesUs = true
             if (SETTINGS_DANGER_PHRASES.any { txt.contains(it) }) dangerous = true
-            !(touchesUs && dangerous)
+            if (txt.contains("vpn") || txt.contains("dns privado") || txt.contains("private dns")) vpn = true
+            true
         }
-        if (touchesUs || dangerous) {
+        val hit = if (prefs.isLocked) touchesUs || dangerous else (touchesUs && vpn) || (vpn && dangerous)
+        if (hit) {
             block("La protección está bloqueada. Para cambiarla, abre Vida Saludable y usa tu PIN.", goHome = true)
         }
+    }
+
+    /**
+     * Control de tiempo. Devuelve true si bloqueó la app.
+     * Si una app pasa su límite diario, se activa el modo investigación hasta medianoche.
+     */
+    private fun checkTime(pkg: String, force: Boolean): Boolean {
+        if (pkg == packageName || pkg == "com.android.systemui") return false
+        if (Usage.isResearchMode(prefs)) {
+            if (!Usage.allowedDuringResearch(this, prefs, pkg)) {
+                block("Modo investigación hasta medianoche: se acabó el tiempo de hoy. Solo el navegador para estudiar.", goHome = true)
+                return true
+            }
+            return false
+        }
+        if (!prefs.limits.containsKey(pkg)) return false
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - (lastTimeCheck[pkg] ?: 0L) < 15_000) return false
+        lastTimeCheck[pkg] = now
+        if (Usage.overLimit(this, prefs, pkg)) {
+            Usage.startResearchMode(prefs, pkg)
+            refreshScope()
+            block("Se acabó el tiempo de ${Scope.label(this, pkg)} por hoy. Empieza el modo investigación.", goHome = true)
+            return true
+        }
+        return false
     }
 
     /** Durante una actualización iniciada desde la app, se permite el instalador. */
@@ -190,6 +263,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
     companion object {
         @Volatile var running = false
+        @Volatile var instance: GuardAccessibilityService? = null
 
         val BROWSERS = setOf(
             "com.android.chrome", "com.chrome.beta", "com.chrome.dev", "com.chrome.canary",

@@ -47,6 +47,30 @@ object Blocklist {
         return domainKeywords.any { h.contains(it) }
     }
 
+    /** Entretenimiento: bloqueado en el navegador durante el modo investigación. */
+    private val entertainmentDomains = setOf(
+        "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "youtube-nocookie.com", "youtubei.googleapis.com",
+        "tiktok.com", "tiktokv.com", "tiktokcdn.com", "byteoversea.com", "musical.ly",
+        "instagram.com", "cdninstagram.com", "facebook.com", "fbcdn.net", "fb.com", "messenger.com",
+        "twitter.com", "x.com", "twimg.com", "reddit.com", "redd.it", "redditmedia.com", "pinterest.com",
+        "snapchat.com", "tumblr.com", "threads.net", "kick.com", "twitch.tv", "ttvnw.net",
+        "netflix.com", "nflxvideo.net", "disneyplus.com", "primevideo.com", "hbomax.com", "max.com",
+        "spotify.com", "9gag.com", "kwai.com", "likee.video", "triller.co",
+        "poki.com", "crazygames.com", "miniclip.com", "friv.com", "y8.com", "kongregate.com",
+        "roblox.com", "rbxcdn.com", "itch.io", "armorgames.com", "coolmathgames.com", "addictinggames.com",
+        "steampowered.com", "epicgames.com", "chess.com", "lichess.org",
+    )
+
+    fun isEntertainment(host: String): Boolean {
+        var d = host.lowercase().trimEnd('.')
+        while (true) {
+            if (d in entertainmentDomains) return true
+            val i = d.indexOf('.')
+            if (i < 0) return false
+            d = d.substring(i + 1)
+        }
+    }
+
     private val googleRegex = Regex("^(www\\.)?google\\.[a-z]{2,3}(\\.[a-z]{2})?$")
 
     private val youtubeHosts = setOf(

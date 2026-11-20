@@ -1,0 +1,366 @@
+package com.vidasaludable.app
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.net.VpnService
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.Toast
+import com.vidasaludable.app.Ui.card
+import com.vidasaludable.app.Ui.cardHeader
+import com.vidasaludable.app.Ui.dp
+import com.vidasaludable.app.Ui.label
+import com.vidasaludable.app.Ui.primaryButton
+import com.vidasaludable.app.Ui.spacer
+import java.text.DateFormat
+import java.util.Date
+
+class FiltersActivity : Activity() {
+
+    private lateinit var prefs: Prefs
+    private lateinit var content: LinearLayout
+    private val admin by lazy { ComponentName(this, AdminReceiver::class.java) }
+    private val dpm by lazy { getSystemService(DevicePolicyManager::class.java) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Prefs(this)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.parseColor(Ui.GREEN_DARK)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(32))
+        }
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor(Ui.BG))
+            addView(content)
+        })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        render()
+    }
+
+    private fun render() {
+        content.removeAllViews()
+        val locked = prefs.isLocked
+        val vpnOn = FilterVpnService.running
+        val guardOn = GuardAccessibilityService.running
+        val adminOn = dpm.isAdminActive(admin)
+        val lockOn = prefs.lockEnabled
+        val done = listOf(vpnOn, guardOn, adminOn, lockOn).count { it }
+
+        header(done)
+
+        // 1. Filtro de sitios
+        step("1", "Filtro de sitios para adultos", vpnOn,
+            "Bloquea páginas para adultos en todos los navegadores y apps, y obliga a Google y YouTube a usar el modo seguro. Una vez tengas PIN, solo se apaga con él.") {
+            if (!vpnOn) add(primaryButton("Activar filtro") { startVpn() })
+            else {
+                add(primaryButton("Hacerlo permanente", filled = false) {
+                    toast("Toca el engranaje de Vida Saludable y activa \"VPN siempre activa\" y \"Bloquear conexiones sin VPN\".")
+                    startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                })
+                add(primaryButton("Apagar filtro (pide PIN)", filled = false) {
+                    if (!prefs.hasPin) toast("Primero crea tu PIN en el paso 4. El filtro solo se apaga con PIN.")
+                    else askPin("Escribe tu PIN para apagar el filtro") { pin ->
+                        if (prefs.checkPin(pin)) {
+                            prefs.filterEnabled = false
+                            startService(Intent(this@FiltersActivity, FilterVpnService::class.java).setAction(FilterVpnService.ACTION_STOP))
+                            content.postDelayed({ render() }, 500)
+                        } else toast("PIN incorrecto")
+                    }
+                })
+            }
+        }
+
+        // 2. Guardián
+        step("2", "Guardián contra incógnito", guardOn,
+            "Cierra las pestañas de incógnito o privadas y sale de páginas o anuncios con palabras prohibidas. " +
+                "Solo mira navegadores, juegos y Ajustes: bancos, billeteras y tarjetas nunca.") {
+            if (!guardOn) {
+                add(label(
+                    "Android protege este permiso en apps instaladas desde un APK. Hazlo así:\n\n" +
+                        "1. Toca \"Abrir accesibilidad\", entra en \"Vida Saludable: guardián\" e intenta activarlo. " +
+                        "Si sale \"A la app se le negó el acceso\", toca Cerrar.\n" +
+                        "2. Toca \"Permitir ajustes restringidos\": se abre la información de la app. " +
+                        "Toca el menú ⋮ (arriba a la derecha) > \"Permitir ajustes restringidos\" y confirma con tu huella o PIN.\n" +
+                        "3. Vuelve a \"Abrir accesibilidad\" y activa el guardián.\n\n" +
+                        "Si al instalar Play Protect avisa que la app es desconocida, toca \"Más detalles\" > \"Instalar de todas formas\".",
+                    14f, Ui.MUTED,
+                ).apply {
+                    background = Ui.rounded(Ui.AMBER_BG, dp(12).toFloat())
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(12) }
+                })
+                add(primaryButton("Abrir accesibilidad") {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                })
+                add(primaryButton("Permitir ajustes restringidos", filled = false) {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                })
+            }
+            add(primaryButton("Ver qué apps vigila", filled = false) { showWatched() })
+        }
+
+        // 3. Anti desinstalación
+        step("3", "Protección contra desinstalar", adminOn,
+            "Mientras esté activa, la app no se puede desinstalar sin desactivarla primero.") {
+            if (!adminOn) add(primaryButton("Activar protección") {
+                startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.admin_description)))
+            })
+        }
+
+        // 4. Modo bloqueo con PIN
+        step("4", "Modo bloqueo con PIN", lockOn,
+            "Nadie puede apagar el filtro, el guardián ni desinstalar la app desde Ajustes sin el PIN. " +
+                "Idea: pide a una persona de confianza que invente el PIN y lo guarde.") {
+            when {
+                !prefs.hasPin -> add(primaryButton("Crear PIN") { askPin("Crea un PIN (mínimo 4 números)") { pin ->
+                    if (pin.length < 4) toast("El PIN debe tener al menos 4 números")
+                    else { prefs.setPin(pin); toast("PIN guardado"); render() }
+                } })
+                !lockOn -> {
+                    add(primaryButton("Activar modo bloqueo") {
+                        if (!GuardAccessibilityService.running) toast("Primero activa el guardián")
+                        else { prefs.lockEnabled = true; prefs.unlockedUntil = 0; render() }
+                    })
+                    add(primaryButton("Cambiar PIN", filled = false) {
+                        askPin("Nuevo PIN") { pin -> if (pin.length >= 4) { prefs.setPin(pin); toast("PIN cambiado") } }
+                    })
+                }
+                locked -> {
+                    add(primaryButton("Pausar 15 minutos con PIN", filled = false) { askPin("Escribe tu PIN") { pin ->
+                        if (prefs.checkPin(pin)) {
+                            prefs.unlockedUntil = System.currentTimeMillis() + Prefs.PAUSE_MS
+                            toast("Protección en pausa 15 minutos"); render()
+                        } else toast("PIN incorrecto")
+                    } })
+                    val req = prefs.unlockRequestedAt
+                    if (req == 0L) add(primaryButton("Olvidé el PIN: desbloquear en 24 horas", filled = false) {
+                        AlertDialog.Builder(this@FiltersActivity)
+                            .setMessage("Dentro de 24 horas podrás entrar 15 minutos sin PIN. Si cambias de opinión, puedes cancelarlo. ¿Seguro?")
+                            .setPositiveButton("Sí") { _, _ -> prefs.unlockRequestedAt = System.currentTimeMillis(); render() }
+                            .setNegativeButton("No", null).show()
+                    }) else {
+                        add(label("Desbloqueo pedido. Disponible desde: " +
+                            DateFormat.getDateTimeInstance().format(Date(req + Prefs.UNLOCK_WAIT_MS)), 14f, Ui.MUTED))
+                        add(primaryButton("Cancelar desbloqueo", filled = false) { prefs.unlockRequestedAt = 0; render() })
+                    }
+                }
+                else -> {
+                    val until = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(prefs.unlockedUntil))
+                    add(label("En pausa hasta las $until. Puedes cambiar ajustes ahora.", 14f, Ui.AMBER, bold = true))
+                    add(primaryButton("Volver a bloquear ya") { prefs.unlockedUntil = 0; render() })
+                    add(primaryButton("Quitar modo bloqueo", filled = false) { prefs.lockEnabled = false; render() })
+                }
+            }
+        }
+
+        // 5. Palabras prohibidas
+        step("5", "Palabras prohibidas", null,
+            "Si una dirección, búsqueda o anuncio de un juego contiene alguna de estas palabras, el guardián lo cierra. Sepáralas con comas.") {
+            val field = EditText(this@FiltersActivity).apply {
+                setText(prefs.keywords.joinToString(", "))
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                minLines = 3
+                gravity = Gravity.TOP
+                isEnabled = !locked
+                background = Ui.rounded(Ui.BG, dp(12).toFloat(), "#DCE8DF", dp(1))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(12) }
+            }
+            add(field)
+            if (locked) add(label("Para quitar palabras, pausa la protección con tu PIN.", 13f, Ui.MUTED))
+            else add(primaryButton("Guardar palabras", filled = false) {
+                prefs.keywords = field.text.toString().split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
+                toast("Palabras guardadas")
+            })
+        }
+
+        updatesCard()
+
+        // Consejos
+        val tips = card()
+        tips.addView(label("Consejos para tu Oppo", 16f, Ui.TEXT, bold = true))
+        tips.addView(label(
+            "• Batería: Ajustes > Batería > Vida Saludable > Permitir actividad en segundo plano.\n" +
+                "• Chrome y Brave: desactiva \"Usar DNS seguro\" en Privacidad y seguridad.\n" +
+                "• Brave: pon Google como buscador para que funcione la búsqueda segura.",
+            14f, Ui.MUTED,
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        content.addView(tips)
+    }
+
+    private var updateStatus: String? = null
+    private var pendingRelease: Updater.Release? = null
+
+    private fun updatesCard() {
+        step("↻", "Actualizaciones", null, "Versión instalada: ${BuildConfig.VERSION_NAME}") {
+            if (prefs.githubToken.isNullOrBlank()) {
+                add(label(
+                    "Para descargar versiones nuevas de tu repositorio privado, pega aquí una clave de GitHub de solo lectura. Se guarda solo en este teléfono.",
+                    14f, Ui.MUTED,
+                ).apply { setPadding(0, dp(8), 0, 0) })
+                add(primaryButton("Pegar clave de GitHub") { askToken() })
+            } else {
+                updateStatus?.let { add(label(it, 14f, Ui.TEXT, bold = true).apply { setPadding(0, dp(8), 0, 0) }) }
+                val rel = pendingRelease
+                if (rel != null) add(primaryButton("Instalar ${rel.name}") { install(rel) })
+                else add(primaryButton("Buscar actualización") { checkUpdates() })
+                add(primaryButton("Cambiar clave de GitHub", filled = false) { askToken() })
+            }
+        }
+    }
+
+    private fun askToken() {
+        val input = EditText(this).apply {
+            hint = "github_pat_…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        }
+        AlertDialog.Builder(this).setTitle("Clave de GitHub (solo lectura)").setView(input)
+            .setPositiveButton("Guardar") { _, _ ->
+                val t = input.text.toString().trim()
+                if (t.isNotEmpty()) { prefs.githubToken = t; checkUpdates() }
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun checkUpdates() {
+        updateStatus = "Buscando…"; render()
+        Thread {
+            val r = Updater.check(this)
+            runOnUiThread {
+                pendingRelease = null
+                updateStatus = when (r) {
+                    is Updater.Result.Available -> { pendingRelease = r.release; "Hay una versión nueva: ${r.release.name}" }
+                    Updater.Result.UpToDate -> "Ya tienes la última versión ✅"
+                    Updater.Result.NeedsToken -> "La clave no funciona. Revisa que tenga permiso de lectura de \"Contents\" en vida-saludable."
+                    is Updater.Result.Error -> r.message
+                }
+                render()
+            }
+        }.start()
+    }
+
+    private fun install(rel: Updater.Release) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            prefs.allowInstallerUntil = System.currentTimeMillis() + 5 * 60 * 1000L
+            toast("Activa \"Permitir de esta fuente\" y vuelve a tocar Instalar.")
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        updateStatus = "Descargando ${rel.name}…"; render()
+        Thread {
+            val error = try { Updater.downloadAndInstall(this, rel); null } catch (e: Exception) { e.message }
+            runOnUiThread {
+                updateStatus = error?.let { "No se pudo actualizar: $it" } ?: "Confirma la instalación en la ventana de Android."
+                render()
+            }
+        }.start()
+    }
+
+    private fun header(done: Int) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.gradient(dp(24).toFloat())
+            setPadding(dp(20), dp(24), dp(20), dp(22))
+        }
+        box.addView(label("🛡️  Filtros", 26f, "#FFFFFF", bold = true))
+        box.addView(label("Lo que no quieres ver, fuera de tu teléfono.", 15f, "#E0F2F1").apply {
+            setPadding(0, dp(6), 0, dp(16))
+        })
+        box.addView(label(
+            if (done == 4) "Protección completa ✅" else "Protección: $done de 4 pasos activos",
+            14f, "#FFFFFF", bold = true,
+        ))
+        box.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 4
+            progress = done
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#80FFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8),
+            ).apply { topMargin = dp(8) }
+        })
+        content.addView(box)
+        content.addView(spacer(4))
+    }
+
+    private class StepScope(val box: LinearLayout) {
+        fun add(v: android.view.View) = box.addView(v)
+    }
+
+    private fun step(number: String, title: String, on: Boolean?, desc: String, body: StepScope.() -> Unit) {
+        val box = card()
+        box.addView(cardHeader(number, title, on))
+        box.addView(label(desc, 14f, Ui.MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        StepScope(box).body()
+        content.addView(box)
+    }
+
+    private fun showWatched() {
+        val browsers = Scope.browsers(this).map { Scope.label(this, it) }.sorted()
+        val games = Scope.games(this).map { Scope.label(this, it) }.sorted()
+        val msg = buildString {
+            append("Navegadores (${browsers.size}):\n")
+            append(browsers.joinToString("\n") { "• $it" }.ifEmpty { "Ninguno" })
+            append("\n\nJuegos (${games.size}):\n")
+            append(games.joinToString("\n") { "• $it" }.ifEmpty { "Ninguno" })
+            append("\n\nTambién Ajustes, solo para que no se apague la protección sin tu PIN.")
+            append("\n\nTodas las demás apps (bancos, tarjetas, billeteras, mensajes…) quedan fuera: Android no le muestra nada de ellas al guardián.")
+        }
+        AlertDialog.Builder(this).setTitle("Apps que vigila el guardián").setMessage(msg)
+            .setPositiveButton("Entendido", null).show()
+    }
+
+    private fun startVpn() {
+        val consent = VpnService.prepare(this)
+        if (consent != null) startActivityForResult(consent, REQ_VPN)
+        else onActivityResult(REQ_VPN, RESULT_OK, null)
+    }
+
+    @Deprecated("API de Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VPN && resultCode == RESULT_OK) {
+            prefs.filterEnabled = true
+            FilterVpnService.startIfAllowed(this)
+            content.postDelayed({ render() }, 800)
+        }
+    }
+
+    private fun askPin(titleText: String, onPin: (String) -> Unit) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this).setTitle(titleText).setView(input)
+            .setPositiveButton("Aceptar") { _, _ -> onPin(input.text.toString()) }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    companion object { private const val REQ_VPN = 1 }
+}

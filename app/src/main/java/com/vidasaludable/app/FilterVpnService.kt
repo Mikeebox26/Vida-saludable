@@ -29,6 +29,7 @@ class FilterVpnService : VpnService() {
     private var worker: Thread? = null
     private val pool = Executors.newFixedThreadPool(8)
     private lateinit var output: FileOutputStream
+    private val prefs by lazy { Prefs(this) }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -77,6 +78,7 @@ class FilterVpnService : VpnService() {
         try {
             val resp: ByteArray? = when {
                 Blocklist.isBlocked(q.name) -> Dns.nxdomain(q)
+                Usage.isResearchMode(prefs) && Blocklist.isEntertainment(q.name) -> Dns.nxdomain(q)
                 else -> {
                     val target = Blocklist.safeSearchTarget(q.name)
                     if (target == null) {

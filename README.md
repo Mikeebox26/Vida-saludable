@@ -11,6 +11,11 @@ App personal de Android para la desintoxicación digital: bloquea sitios para ad
 | **Anti desinstalar** | Administrador del dispositivo: no se puede desinstalar sin desactivarlo primero. |
 | **Modo bloqueo con PIN** | Con el modo bloqueo, el guardián impide abrir en Ajustes las pantallas que apagan la protección. Se pausa 15 minutos con el PIN, o pidiendo un desbloqueo que llega a las 24 horas. |
 
+| **Uso del tiempo** | Tiempo y porcentaje de uso de cada app hoy, con un máximo diario por app. Bajar un límite es libre; subirlo o quitarlo pide el PIN. |
+| **Modo investigación** | Si una app agota su tiempo, hasta medianoche solo funcionan el navegador (sin YouTube, redes ni juegos), llamadas, mensajes, bancos y mapas. |
+
+El filtro de adultos solo se apaga con el PIN, también desde el aviso de VPN de Android.
+
 Nada sale del teléfono hacia servidores propios. No hay cuentas ni analíticas.
 
 ## Instalar en el celular
