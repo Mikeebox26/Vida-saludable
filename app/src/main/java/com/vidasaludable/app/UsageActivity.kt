@@ -155,7 +155,12 @@ class UsageActivity : Activity() {
             }
         })
         if (active) c.addView(primaryButton("Terminar modo investigación (PIN)", filled = false) {
-            withPin { prefs.researchDay = ""; GuardAccessibilityService.instance?.refreshScope(); render() }
+            withPin {
+                prefs.researchDay = ""
+                GuardAccessibilityService.instance?.refreshScope()
+                Thread { Owner.sync(this) }.start()
+                render()
+            }
         })
         content.addView(c)
     }

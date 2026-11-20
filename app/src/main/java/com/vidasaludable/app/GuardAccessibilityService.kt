@@ -34,6 +34,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private val ticker = object : Runnable {
         override fun run() {
             currentPkg?.let { if (prefs.limits.containsKey(it) || Usage.isResearchMode(prefs)) checkTime(it, force = true) }
+            syncOwner(force = false)
             handler.postDelayed(this, 30_000)
         }
     }
@@ -222,10 +223,24 @@ class GuardAccessibilityService : AccessibilityService() {
         if (Usage.overLimit(this, prefs, pkg)) {
             Usage.startResearchMode(prefs, pkg)
             refreshScope()
+            syncOwner(force = true)
             block("Se acabó el tiempo de ${Scope.label(this, pkg)} por hoy. Empieza el modo investigación.", goHome = true)
             return true
         }
         return false
+    }
+
+    private var lastOwnerSync = 0L
+    private var lastOwnerResearch: Boolean? = null
+
+    /** Con control total: pausa o reactiva apps cuando cambia el modo investigación (y cada 10 min). */
+    private fun syncOwner(force: Boolean) {
+        val research = Usage.isResearchMode(prefs)
+        val now = SystemClock.uptimeMillis()
+        if (!force && research == lastOwnerResearch && now - lastOwnerSync < 10 * 60_000) return
+        lastOwnerResearch = research
+        lastOwnerSync = now
+        Thread { try { Owner.sync(this) } catch (_: Exception) {} }.start()
     }
 
     private var lastAdHandled = 0L

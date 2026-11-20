@@ -34,6 +34,14 @@ Nada sale del teléfono hacia servidores propios. No hay cuentas ni analíticas.
 
 Las actualizaciones se instalan encima de la versión anterior, porque todas se firman con la misma llave (`keystore/debug.keystore`).
 
+## Control total (opcional)
+
+Con Vida Saludable como *propietaria del dispositivo*, las apps bloqueadas quedan en gris con candado (como Bienestar digital), Chrome no deja abrir incógnito, la VPN no se puede quitar desde Ajustes y la app no se puede desinstalar. Se quita desde la app con el PIN.
+
+1. Ajustes > Usuarios y cuentas: quitar temporalmente todas las cuentas (Android lo exige).
+2. Con depuración USB: `adb shell dpm set-device-owner com.vidasaludable.app/.AdminReceiver`
+3. Volver a agregar las cuentas.
+
 ## Actualizar desde la app
 
 La tarjeta **Actualizaciones** busca la última versión en Releases, la descarga y abre el instalador de Android (un toque para confirmar). Como el repositorio es privado, la app necesita una clave de GitHub de solo lectura:

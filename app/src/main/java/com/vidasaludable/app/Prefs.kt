@@ -78,6 +78,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("exceptions_mode", 0)
         set(v) = sp.edit().putInt("exceptions_mode", v).apply()
 
+    /** Apps que Vida Saludable puso en pausa (control total). */
+    var suspended: Set<String>
+        get() = HashSet(sp.getStringSet("suspended", emptySet()) ?: emptySet())
+        set(v) = sp.edit().putStringSet("suspended", HashSet(v)).apply()
+
     /** Protección en pausa con el PIN (o no hay PIN que la proteja). */
     val isPaused: Boolean get() = System.currentTimeMillis() < unlockedUntil
 
