@@ -15,6 +15,9 @@ import android.widget.TextView
 /** Vista gris con candado y frases de éxito que cambian. La usan la capa del guardián y la pantalla de bloqueo. */
 object BlockedView {
 
+    /** La frase se queda en pantalla este tiempo antes de quitarse sola. */
+    const val SHOW_MS = 3_000L
+
     fun create(context: Context, reason: String, app: String?, onHome: () -> Unit): View {
         val d = context.resources.displayMetrics.density
         val pad = (28 * d).toInt()

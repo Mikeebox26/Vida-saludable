@@ -167,7 +167,7 @@ class Prefs(context: Context) {
 
     companion object {
         const val PAUSE_MS = 15 * 60 * 1000L
-        const val EVENT_WAIT_MS = 5 * 60 * 1000L
+        const val EVENT_WAIT_MS = 3 * 60 * 1000L
         const val UNLOCK_WAIT_MS = 24 * 60 * 60 * 1000L
         const val DEFAULT_KEYWORDS = "porn,porno,xxx,hentai,nsfw,desnuda,desnudas,nudes,onlyfans,xvideos,xnxx,pornhub"
     }
