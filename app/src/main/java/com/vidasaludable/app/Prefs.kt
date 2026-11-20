@@ -111,6 +111,20 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("commitment_ended", false)
         set(v) = sp.edit().putBoolean("commitment_ended", v).apply()
 
+    /** La alarma de la agenda salta a la hora del recordatorio del calendario (la notificación), no solo al inicio. */
+    var alarmAtReminder: Boolean
+        get() = sp.getBoolean("alarm_at_reminder", true)
+        set(v) = sp.edit().putBoolean("alarm_at_reminder", v).apply()
+
+    /** Sonido de la alarma (tono del teléfono o canción elegida). null = alarma del sistema. */
+    var alarmSound: String?
+        get() = sp.getString("alarm_sound", null)
+        set(v) = sp.edit().putString("alarm_sound", v).apply()
+
+    var alarmSoundName: String?
+        get() = sp.getString("alarm_sound_name", null)
+        set(v) = sp.edit().putString("alarm_sound_name", v).apply()
+
     /** Bloquear servidores de anuncios en todo el teléfono (apps y juegos). */
     var blockAds: Boolean
         get() = sp.getBoolean("block_ads", true)

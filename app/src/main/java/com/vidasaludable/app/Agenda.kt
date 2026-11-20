@@ -21,6 +21,10 @@ object Agenda {
 
     class Event(val id: Long, val title: String, val description: String, val location: String, val begin: Long, val end: Long) {
         val key get() = "$id@$begin"
+        /** Minutos antes del inicio en que el calendario avisa (el recordatorio más temprano). 0 = sin recordatorio. */
+        var reminderMin: Int = 0
+        /** Hora a la que salta la alarma. */
+        fun trigger(prefs: Prefs) = if (prefs.alarmAtReminder && reminderMin > 0) begin - reminderMin * 60_000L else begin
     }
 
     fun hasPermission(context: Context) =
@@ -28,11 +32,24 @@ object Agenda {
 
     /** Próximos eventos (sin los de todo el día) entre ahora y los próximos días. */
     fun upcoming(context: Context, days: Int = 7, limit: Int = 20): List<Event> {
-        if (!hasPermission(context)) return emptyList()
         val now = System.currentTimeMillis()
+        return query(context, now - 60_000, now + days * 86_400_000L, limit)
+    }
+
+    /** Rutina de hoy: todos los eventos de hoy (también los que ya pasaron). */
+    fun today(context: Context): List<Event> {
+        val start = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        return query(context, start, start + 86_400_000L, 50, includeAllDay = true)
+    }
+
+    private fun query(context: Context, from: Long, to: Long, limit: Int, includeAllDay: Boolean = false): List<Event> {
+        if (!hasPermission(context)) return emptyList()
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
-            ContentUris.appendId(it, now - 60_000)
-            ContentUris.appendId(it, now + days * 86_400_000L)
+            ContentUris.appendId(it, from)
+            ContentUris.appendId(it, to)
         }.build()
         val cols = arrayOf(
             CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE,
@@ -43,7 +60,7 @@ object Agenda {
         try {
             context.contentResolver.query(uri, cols, null, null, "${CalendarContract.Instances.BEGIN} ASC")?.use { c ->
                 while (c.moveToNext() && out.size < limit) {
-                    if (c.getInt(6) == 1) continue
+                    if (c.getInt(6) == 1 && !includeAllDay) continue
                     out += Event(
                         c.getLong(0), c.getString(1) ?: "Evento", c.getString(2) ?: "", c.getString(3) ?: "",
                         c.getLong(4), c.getLong(5),
@@ -51,7 +68,27 @@ object Agenda {
                 }
             }
         } catch (_: Exception) {}
+        out.forEach { it.reminderMin = reminderMinutes(context, it.id) }
         return out
+    }
+
+    /** El recordatorio más temprano del evento (lo que hace aparecer la notificación del calendario). */
+    private fun reminderMinutes(context: Context, eventId: Long): Int {
+        var max = 0
+        try {
+            context.contentResolver.query(
+                CalendarContract.Reminders.CONTENT_URI,
+                arrayOf(CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD),
+                "${CalendarContract.Reminders.EVENT_ID} = ?", arrayOf(eventId.toString()), null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val m = c.getInt(0)
+                    val method = c.getInt(1)
+                    if (m in 1..1440 && method != CalendarContract.Reminders.METHOD_EMAIL && m > max) max = m
+                }
+            }
+        } catch (_: Exception) {}
+        return max
     }
 
     /** Programa la alarma del siguiente evento que aún no ha sonado. */
@@ -64,16 +101,16 @@ object Agenda {
         )
         if (!prefs.agendaEnabled) { am.cancel(pi); return }
         val now = System.currentTimeMillis()
-        val next = upcoming(context).firstOrNull { it.begin > now - 60_000 && it.key != prefs.lastFiredEvent } ?: run {
-            am.cancel(pi); return
-        }
+        val next = upcoming(context).filter { it.end > now && it.key != prefs.lastFiredEvent }
+            .minByOrNull { it.trigger(prefs) } ?: run { am.cancel(pi); return }
+        val at = next.trigger(prefs)
         val show = PendingIntent.getActivity(
             context, 778, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         try {
-            am.setAlarmClock(AlarmManager.AlarmClockInfo(maxOf(next.begin, now + 1000), show), pi)
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(maxOf(at, now + 1000), show), pi)
         } catch (_: SecurityException) {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(next.begin, now + 1000), pi)
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(at, now + 1000), pi)
         }
     }
 
@@ -117,8 +154,8 @@ class AgendaReceiver : BroadcastReceiver() {
         val prefs = Prefs(context)
         if (prefs.agendaEnabled) {
             val now = System.currentTimeMillis()
-            val ev = Agenda.upcoming(context, days = 1)
-                .firstOrNull { it.begin <= now + 60_000 && it.end > now - 60_000 && it.key != prefs.lastFiredEvent }
+            val ev = Agenda.upcoming(context, days = 2)
+                .firstOrNull { it.trigger(prefs) <= now + 60_000 && it.end > now - 60_000 && it.key != prefs.lastFiredEvent }
             if (ev != null) Agenda.fire(context, ev)
         }
         Agenda.scheduleNext(context)

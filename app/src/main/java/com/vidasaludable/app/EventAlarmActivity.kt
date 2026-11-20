@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.media.AudioAttributes
 import android.media.Ringtone
+import android.net.Uri
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Bundle
@@ -115,15 +116,34 @@ class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
                 handler.postDelayed(this, 60_000)
             }
         }
-        handler.postDelayed(speak, 6_000)
+        handler.postDelayed(speak, if (prefs.alarmSound != null) SOUND_MS_CUSTOM + 1_000 else 6_000)
     }
 
+    private var player: android.media.MediaPlayer? = null
+
+    /** Suena el tono elegido (o una canción del teléfono) durante unos segundos; luego habla la voz. */
     private fun startAlarmSound() {
+        val custom = prefs.alarmSound
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+        if (custom != null) {
+            try {
+                player = android.media.MediaPlayer().apply {
+                    setAudioAttributes(attrs)
+                    setDataSource(this@EventAlarmActivity, Uri.parse(custom))
+                    isLooping = true
+                    prepare()
+                    start()
+                }
+                handler.postDelayed({ try { player?.stop() } catch (_: Exception) {} }, SOUND_MS_CUSTOM)
+                return
+            } catch (_: Exception) { player = null }
+        }
         try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
-                audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+                audioAttributes = attrs
                 play()
             }
             handler.postDelayed({ ringtone?.stop() }, 5_000)
@@ -146,6 +166,7 @@ class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         ringtone?.stop()
+        try { player?.release() } catch (_: Exception) {}
         tts?.shutdown()
         super.onDestroy()
     }
@@ -166,6 +187,7 @@ class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
     companion object {
         const val EXTRA_TEST = "test"
+        private const val SOUND_MS_CUSTOM = 20_000L
         fun intent(context: Context, test: Boolean = false) = Intent(context, EventAlarmActivity::class.java)
             .putExtra(EXTRA_TEST, test)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
