@@ -16,6 +16,11 @@
 - Filtros > Estado de la protección: diagnóstico y botón "Reiniciar protección". Tras actualizar o encender, si el guardián quedó apagado llega un aviso.
 - Actualizador en la app con token fine-grained de solo lectura.
 
+- Capa gris (v0.2.21+): las apps bloqueadas se tapan con una capa de accesibilidad que no deja tocar nada (sin ADB ni quitar cuentas).
+- Modo investigación al activarse: reinicia el túnel VPN (borra caché DNS), cierra apps de entretenimiento y bloquea palabras de entretenimiento en la URL.
+- Anuncios: YouTube toca "Saltar" en cualquier anuncio; servidores de publicidad bloqueados por DNS (apps y juegos). Botón flotante "Bloquear este anuncio" en YouTube/FB/IG/TikTok: guarda anunciante y dominio, se salta siempre y el dominio se bloquea en la VPN. Lista en Filtros > Anuncios bloqueados.
+- Límite: anuncios de YouTube sin botón "Saltar" no se pueden quitar; un anuncio ya bloqueado se esquiva con Atrás.
+
 ## Problema abierto
 Mateo reporta (v0.2.16) que las apps "siguen abriéndose normal". No verificado aún: ¿instaló 0.2.16?, ¿guardián activo tras actualizar?, ¿modo investigación activo?, ¿activó control total? Restricted settings se resolvió con ADB `appops set ... ACCESS_RESTRICTED_SETTINGS allow`.
 

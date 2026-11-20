@@ -37,6 +37,14 @@ class FilterVpnService : VpnService() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_RESET && tun != null) {
+            // Una red VPN nueva obliga a Android y a las apps a olvidar las direcciones guardadas.
+            val old = tun
+            tun = null
+            startFilter()
+            try { old?.close() } catch (_: Exception) {}
+            return START_STICKY
+        }
         startForegroundNotice()
         if (tun == null) startFilter()
         return START_STICKY
@@ -79,6 +87,8 @@ class FilterVpnService : VpnService() {
             val resp: ByteArray? = when {
                 Blocklist.isBlocked(q.name) -> Dns.nxdomain(q)
                 Usage.isResearchMode(prefs) && Blocklist.isEntertainment(q.name) -> Dns.nxdomain(q)
+                prefs.blockAds && Blocklist.isAdServer(q.name) -> Dns.nxdomain(q)
+                Blocklist.isUserBlocked(q.name, prefs.blockedAdDomains) -> Dns.nxdomain(q)
                 else -> {
                     val target = Blocklist.safeSearchTarget(q.name)
                     if (target == null) {
@@ -164,6 +174,13 @@ class FilterVpnService : VpnService() {
         private const val TAG = "VidaSaludableVpn"
         private const val CHANNEL = "proteccion"
         const val ACTION_STOP = "com.vidasaludable.app.STOP"
+        const val ACTION_RESET = "com.vidasaludable.app.RESET"
+
+        /** Reinicia el túnel para que el bloqueo de un modo nuevo aplique de inmediato. */
+        fun reset(context: Context) {
+            if (!running) return
+            try { context.startService(Intent(context, FilterVpnService::class.java).setAction(ACTION_RESET)) } catch (_: Exception) {}
+        }
         private const val TUN_ADDRESS = "10.111.222.1"
         private const val FAKE_DNS = "10.111.222.2"
         // CleanBrowsing Family: bloquea adultos y fuerza SafeSearch. Cloudflare Families de respaldo.
