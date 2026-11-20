@@ -82,6 +82,7 @@ class MainActivity : Activity() {
                     startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: Exception) {}
             })
+            if (prefs.agendaEnabled) banner.addView(primaryButton("📋 Mi rutina de hoy", filled = false) { showToday() })
             banner.addView(primaryButton("Terminar con PIN", filled = false) { startActivity(Intent(this, UsageActivity::class.java)) })
             content.addView(banner)
             // En modo investigación la pantalla de inicio solo muestra este botón.
@@ -175,6 +176,15 @@ class MainActivity : Activity() {
                     14f, Ui.TEXT, bold = true).apply { setPadding(0, dp(10), 0, dp(2)) })
                 val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                 events.forEach { c.addView(label("• ${fmt.format(Date(it.begin))}  ${it.title}", 14f, Ui.MUTED)) }
+                c.addView(primaryButton("📋 Ver mi rutina de hoy") { showToday() })
+                c.addView(android.widget.Switch(this).apply {
+                    text = "Sonar cuando llega el recordatorio del calendario (no solo a la hora del evento)"
+                    isChecked = prefs.alarmAtReminder
+                    setOnCheckedChangeListener { _, on -> prefs.alarmAtReminder = on; Thread { Agenda.scheduleNext(this@MainActivity) }.start() }
+                    setPadding(0, dp(10), 0, dp(4))
+                })
+                c.addView(label("Sonido: " + (prefs.alarmSoundName ?: "alarma del teléfono"), 14f, Ui.MUTED).apply { setPadding(0, dp(6), 0, 0) })
+                c.addView(primaryButton("🎵 Elegir sonido o canción", filled = false) { chooseSound() })
                 c.addView(primaryButton("Probar alarma (15 segundos)", filled = false) {
                     prefs.activeEvent = listOf("Prueba de Vida Saludable", "Así se verá y sonará cada evento de tu calendario.",
                         "", System.currentTimeMillis().toString()).joinToString("\u001F")
@@ -190,6 +200,82 @@ class MainActivity : Activity() {
             }
         }
         content.addView(c)
+    }
+
+    /** Rutina de hoy, sin alarma: lista de eventos; al tocar uno se abre en el calendario. */
+    private fun showToday() {
+        Thread {
+            val events = Agenda.today(this)
+            runOnUiThread {
+                if (events.isEmpty()) {
+                    AlertDialog.Builder(this).setTitle("📋 Rutina de hoy").setMessage("No tienes eventos hoy en tu calendario.")
+                        .setPositiveButton("Cerrar", null).show()
+                    return@runOnUiThread
+                }
+                val fmt = DateFormat.getTimeInstance(DateFormat.SHORT)
+                val now = System.currentTimeMillis()
+                val items = events.map {
+                    val mark = when { it.end < now -> "✓"; it.begin <= now -> "▶"; else -> "○" }
+                    "$mark  ${fmt.format(Date(it.begin))}–${fmt.format(Date(it.end))}  ${it.title}"
+                }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("📋 Rutina de hoy")
+                    .setItems(items) { _, i ->
+                        val ev = events[i]
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW,
+                                android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, ev.id))
+                                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, ev.begin)
+                                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, ev.end))
+                        } catch (_: Exception) {
+                            AlertDialog.Builder(this).setTitle(ev.title)
+                                .setMessage(listOf(ev.description, ev.location).filter { it.isNotBlank() }.joinToString("\n\n").ifBlank { "Sin detalles" })
+                                .setPositiveButton("Cerrar", null).show()
+                        }
+                    }
+                    .setPositiveButton("Cerrar", null).show()
+            }
+        }.start()
+    }
+
+    private fun chooseSound() {
+        val options = arrayOf("Tonos de alarma del teléfono", "Una canción guardada en el teléfono (mp3)", "Volver a la alarma normal")
+        AlertDialog.Builder(this).setTitle("Sonido de la alarma")
+            .setItems(options) { _, i ->
+                when (i) {
+                    0 -> startActivityForResult(Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+                        .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALARM)
+                        .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Sonido de la alarma"), REQ_TONE)
+                    1 -> startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("audio/*"), REQ_SONG)
+                    else -> { prefs.alarmSound = null; prefs.alarmSoundName = null; render() }
+                }
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    @Deprecated("API de Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data == null) return
+        val uri: Uri? = when (requestCode) {
+            REQ_TONE -> if (Build.VERSION.SDK_INT >= 33)
+                data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+            else @Suppress("DEPRECATION") data.getParcelableExtra<Uri>(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            REQ_SONG -> data.data?.also {
+                try { contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            }
+            else -> null
+        }
+        if (uri == null) return
+        val name = try {
+            if (requestCode == REQ_TONE) android.media.RingtoneManager.getRingtone(this, uri)?.getTitle(this)
+            else contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        } catch (_: Exception) { null }
+        prefs.alarmSound = uri.toString()
+        prefs.alarmSoundName = name ?: "sonido elegido"
+        Toast.makeText(this, "Sonido guardado", Toast.LENGTH_SHORT).show()
+        render()
     }
 
     private fun askPinThen(action: () -> Unit) {
@@ -208,5 +294,9 @@ class MainActivity : Activity() {
         if (requestCode == REQ_CAL) render()
     }
 
-    companion object { private const val REQ_CAL = 5 }
+    companion object {
+        private const val REQ_CAL = 5
+        private const val REQ_TONE = 6
+        private const val REQ_SONG = 7
+    }
 }
