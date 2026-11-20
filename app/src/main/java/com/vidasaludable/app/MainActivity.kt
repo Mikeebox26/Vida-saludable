@@ -72,7 +72,7 @@ class MainActivity : Activity() {
             val banner = card().apply { background = Ui.rounded(Ui.AMBER_BG, dp(20).toFloat(), "#FFCC80", dp(1)) }
             banner.addView(label("📚  Modo investigación activo", 17f, Ui.AMBER, bold = true))
             banner.addView(label(
-                "Se acabó el tiempo de ${Scope.label(this, prefs.researchTrigger)}. Hasta la medianoche solo funcionan el navegador " +
+                (if (prefs.researchTrigger == packageName) "Lo activaste tú." else "Se acabó el tiempo de ${Scope.label(this, prefs.researchTrigger)}.") + " Hasta la medianoche solo funcionan el navegador " +
                     "(sin YouTube, redes ni juegos) y las apps esenciales.",
                 14f, Ui.TEXT,
             ).apply { setPadding(0, dp(6), 0, 0) })

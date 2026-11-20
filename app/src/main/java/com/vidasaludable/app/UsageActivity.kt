@@ -154,6 +154,17 @@ class UsageActivity : Activity() {
                     }.show()
             }
         })
+        if (!active) c.addView(primaryButton("Activar modo investigación ahora") {
+            AlertDialog.Builder(this)
+                .setMessage("Hasta medianoche solo funcionarán el navegador para estudiar y las apps esenciales. Para terminarlo antes necesitarás tu PIN. ¿Empezamos?")
+                .setPositiveButton("Sí, empezar") { _, _ ->
+                    Usage.startResearchMode(prefs, packageName)
+                    GuardAccessibilityService.instance?.refreshScope()
+                    Thread { Owner.sync(this) }.start()
+                    render()
+                }
+                .setNegativeButton("No", null).show()
+        })
         if (active) c.addView(primaryButton("Terminar modo investigación (PIN)", filled = false) {
             withPin {
                 prefs.researchDay = ""
