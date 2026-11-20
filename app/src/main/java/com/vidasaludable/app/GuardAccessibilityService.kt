@@ -103,6 +103,7 @@ class GuardAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         removeAdButton()
+        hideAdCover()
         handler.removeCallbacks(ticker)
         running = false
         try { unregisterReceiver(packagesChanged) } catch (_: Exception) {}
@@ -123,6 +124,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (adButton != null && pkg !in SOCIAL_APPS) removeAdButton()
+            if (adCover != null && pkg !in SOCIAL_APPS) hideAdCover()
             ensureFilter()
             currentPkg = pkg
             if (holdEventAlarm(pkg)) return
@@ -405,19 +407,116 @@ class GuardAccessibilityService : AccessibilityService() {
             if (now0 - lastAction > 1200) { lastAction = now0; skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
             return
         }
-        if (!(ad && suggestive)) return
+        if (!(ad && suggestive)) {
+            if (!ad && adCover != null) scheduleCoverHide()
+            return
+        }
+        // Anuncio bloqueado: se tapa al instante (sin imagen ni sonido) y se pasa al siguiente video.
+        showAdCover()
         val now = SystemClock.uptimeMillis()
-        if (now - lastAction < 1200) return
+        if (now - lastAction < 900) return
         lastAction = now
         val retry = now - lastAdHandled < 4000
         lastAdHandled = now
+        val isShorts = isYoutube && texts.any { it == "shorts" || it.startsWith("shorts ") } ||
+            ((root.packageName?.toString() ?: "") in FEED_SWIPE_APPS)
         val done = when {
             skip != null -> skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            !retry && scrollable != null -> scrollable!!.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            isShorts -> swipeUp() || (scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true)
+            scrollable != null -> scrollable!!.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
             else -> false
         }
-        if (!done) performGlobalAction(GLOBAL_ACTION_BACK)
-        android.widget.Toast.makeText(this, "🌿 Anuncio saltado", android.widget.Toast.LENGTH_SHORT).show()
+        // En YouTube nunca se sale: si el anuncio no se puede saltar, queda tapado y en silencio hasta que termine.
+        if (!done && !isYoutube && retry) performGlobalAction(GLOBAL_ACTION_BACK)
+    }
+
+    /** Desliza hacia arriba (siguiente Short / Reel / TikTok). */
+    private fun swipeUp(): Boolean {
+        val m = resources.displayMetrics
+        val path = android.graphics.Path().apply {
+            moveTo(m.widthPixels * 0.5f, m.heightPixels * 0.78f)
+            lineTo(m.widthPixels * 0.5f, m.heightPixels * 0.22f)
+        }
+        val g = android.accessibilityservice.GestureDescription.Builder()
+            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 220))
+            .build()
+        return try { dispatchGesture(g, null, null) } catch (_: Exception) { false }
+    }
+
+    private var adCover: android.view.View? = null
+    private var mutedByUs = false
+    private val hideCoverTask = Runnable { hideAdCover() }
+    private val recheckAdTask = object : Runnable {
+        override fun run() {
+            if (adCover == null) return
+            val r = rootInActiveWindow
+            if (r == null || (r.packageName?.toString() ?: "") !in SOCIAL_APPS) { hideAdCover(); return }
+            try { checkSocialAds(r) } catch (_: Exception) {}
+            handler.postDelayed(this, 700)
+        }
+    }
+
+    private fun scheduleCoverHide() {
+        handler.removeCallbacks(hideCoverTask)
+        handler.postDelayed(hideCoverTask, 500)
+    }
+
+    private fun showAdCover() {
+        handler.removeCallbacks(hideCoverTask)
+        if (adCover != null) return
+        val view = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setBackgroundColor(android.graphics.Color.parseColor("#1B2E28"))
+            addView(android.widget.TextView(context).apply {
+                text = "🌿 Anuncio bloqueado"
+                textSize = 20f
+                setTextColor(android.graphics.Color.WHITE)
+                gravity = android.view.Gravity.CENTER
+            })
+            addView(android.widget.TextView(context).apply {
+                text = BlockedActivity.QUOTES.random()
+                textSize = 15f
+                setTextColor(android.graphics.Color.parseColor("#B2DFDB"))
+                gravity = android.view.Gravity.CENTER
+                setPadding(48, 24, 48, 0)
+            })
+        }
+        val lp = android.view.WindowManager.LayoutParams(
+            android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT,
+            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.OPAQUE,
+        )
+        try {
+            getSystemService(android.view.WindowManager::class.java).addView(view, lp)
+            adCover = view
+        } catch (_: Exception) { return }
+        try {
+            val am = getSystemService(android.media.AudioManager::class.java)
+            if (!am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0)
+                mutedByUs = true
+            }
+        } catch (_: Exception) {}
+        handler.postDelayed(hideCoverTask, 60_000) // seguro: nunca queda pegada
+        handler.postDelayed(recheckAdTask, 700)
+    }
+
+    private fun hideAdCover() {
+        handler.removeCallbacks(hideCoverTask)
+        handler.removeCallbacks(recheckAdTask)
+        val v = adCover ?: return
+        adCover = null
+        try { getSystemService(android.view.WindowManager::class.java).removeView(v) } catch (_: Exception) {}
+        if (mutedByUs) {
+            mutedByUs = false
+            try {
+                getSystemService(android.media.AudioManager::class.java)
+                    .adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0)
+            } catch (_: Exception) {}
+        }
     }
 
     /** Lo que identifica al anuncio: su dominio y el nombre del anunciante (texto junto a "Patrocinado"). */
@@ -624,6 +723,9 @@ class GuardAccessibilityService : AccessibilityService() {
             pkg == "com.google.android.permissioncontroller"
 
     companion object {
+        /** Apps de videos en vertical: se pasa al siguiente deslizando hacia arriba. */
+        val FEED_SWIPE_APPS = setOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.ss.android.ugc.aweme")
+
         /** Apps de citas y préstamos: siempre bloqueadas. */
         fun alwaysBlocked(pkg: String): Boolean {
             val p = pkg.lowercase()
