@@ -33,7 +33,8 @@ object Owner {
         val dpm = dpm(context)
         val admin = admin(context)
         val prefs = Prefs(context)
-        try { dpm.setUninstallBlocked(admin, context.packageName, true) } catch (_: Exception) {}
+        val committed = Commitment.active(prefs)
+        try { dpm.setUninstallBlocked(admin, context.packageName, committed) } catch (_: Exception) {}
         // Permite fijar la alarma de la agenda en pantalla (modo kiosco) hasta que se marque el check.
         try { dpm.setLockTaskPackages(admin, arrayOf(context.packageName)) } catch (_: Exception) {}
 
@@ -56,6 +57,7 @@ object Owner {
             putInt("ForceYouTubeRestrict", 2)
             putBoolean("BrowserGuestModeEnabled", false)
         }
+        if (!committed) policies.remove("IncognitoModeAvailability")
         for (b in BROWSERS_WITH_POLICIES) {
             try { dpm.setApplicationRestrictions(admin, b, policies) } catch (_: Exception) {}
         }

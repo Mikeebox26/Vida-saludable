@@ -49,6 +49,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        Thread { try { Commitment.check(this) } catch (_: Exception) {} }.start()
         render()
     }
 

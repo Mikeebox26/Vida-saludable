@@ -44,6 +44,7 @@ class GuardAccessibilityService : AccessibilityService() {
             }
             syncOwner(force = false)
             val t = SystemClock.uptimeMillis()
+            if (tickCount % 200 == 0) Thread { try { Commitment.check(this@GuardAccessibilityService) } catch (_: Exception) {} }.start()
             if (t - lastAgendaSchedule > 10 * 60_000) {
                 lastAgendaSchedule = t
                 Thread { try { Agenda.scheduleNext(this@GuardAccessibilityService) } catch (_: Exception) {} }.start()
@@ -68,6 +69,18 @@ class GuardAccessibilityService : AccessibilityService() {
         ensureFilter()
         instance = this
         handler.postDelayed(ticker, 30_000)
+    }
+
+    /** Vuelve a aplicar todo desde cero: qué apps mira, caché, control total y agenda. */
+    fun restart() {
+        allowedCache.clear()
+        lastTimeCheck.clear()
+        lastAction = 0
+        lastOwnerResearch = null
+        currentPkg = null
+        refreshScope()
+        syncOwner(force = true)
+        Thread { try { Agenda.scheduleNext(this) } catch (_: Exception) {} }.start()
     }
 
     /**
@@ -140,7 +153,7 @@ class GuardAccessibilityService : AccessibilityService() {
         // Clic en "Nueva pestaña de incógnito" u opciones parecidas.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg !in games && !isSettingsLike(pkg)) {
             val clicked = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
-            if (INCOGNITO_CLICK_PHRASES.any { clicked.contains(it) }) {
+            if (Commitment.active(prefs) && INCOGNITO_CLICK_PHRASES.any { clicked.contains(it) }) {
                 block("El modo incógnito está bloqueado.", goHome = false)
                 return
             }
@@ -166,13 +179,14 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private fun checkBrowser(root: AccessibilityNodeInfo) {
+        val watchIncognito = Commitment.active(prefs)
         var incognito = false
         var url: String? = null
         walk(root, 0) { node ->
             val id = node.viewIdResourceName?.lowercase() ?: ""
-            if (INCOGNITO_IDS.any { id.contains(it) }) incognito = true
+            if (watchIncognito && INCOGNITO_IDS.any { id.contains(it) }) incognito = true
             val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase()
-            if (txt.isNotBlank() && INCOGNITO_SCREEN_PHRASES.any { txt.contains(it) }) incognito = true
+            if (watchIncognito && txt.isNotBlank() && INCOGNITO_SCREEN_PHRASES.any { txt.contains(it) }) incognito = true
             if (url == null && URL_BAR_IDS.any { id.endsWith(it) }) url = node.text?.toString()
             !incognito
         }
