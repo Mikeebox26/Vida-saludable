@@ -35,6 +35,11 @@ class GuardAccessibilityService : AccessibilityService() {
         override fun run() {
             currentPkg?.let { if (prefs.limits.containsKey(it) || Usage.isResearchMode(prefs)) checkTime(it, force = true) }
             syncOwner(force = false)
+            val t = SystemClock.uptimeMillis()
+            if (t - lastAgendaSchedule > 10 * 60_000) {
+                lastAgendaSchedule = t
+                Thread { try { Agenda.scheduleNext(this@GuardAccessibilityService) } catch (_: Exception) {} }.start()
+            }
             handler.postDelayed(this, 30_000)
         }
     }
@@ -67,7 +72,7 @@ class GuardAccessibilityService : AccessibilityService() {
             browsers = Scope.browsers(this)
             watched = Scope.watched(this)
             val info = serviceInfo ?: return
-            info.packageNames = if (prefs.limits.isEmpty() && !Usage.isResearchMode(prefs)) watched.toTypedArray() else null
+            info.packageNames = if (prefs.limits.isEmpty() && !Usage.isResearchMode(prefs) && !prefs.agendaEnabled) watched.toTypedArray() else null
             serviceInfo = info
         } catch (_: Exception) {}
     }
@@ -89,7 +94,20 @@ class GuardAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             ensureFilter()
             currentPkg = pkg
+            if (holdEventAlarm(pkg)) return
             if (checkTime(pkg, force = false)) return
+        }
+
+        // Apps de préstamos rápidos ("gota a gota" digital) y de citas: bloqueadas completas.
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (isLoanApp(pkg)) {
+                block("Las apps de préstamos rápidos están bloqueadas.", goHome = true)
+                return
+            }
+            if (isDatingApp(pkg)) {
+                block("Las apps de citas y \"chat de amor\" están bloqueadas.", goHome = true)
+                return
+            }
         }
 
         // Del resto de apps (bancos, mensajes…) solo usamos el nombre de arriba: nunca su contenido.
@@ -230,6 +248,20 @@ class GuardAccessibilityService : AccessibilityService() {
         return false
     }
 
+    /** Mientras una alarma de la agenda espera el check, cualquier otra app devuelve a la alarma. */
+    private fun holdEventAlarm(pkg: String): Boolean {
+        if (prefs.activeEvent == null) return false
+        if (System.currentTimeMillis() - prefs.activeEventSince > 2 * 3_600_000L) { prefs.activeEvent = null; return false }
+        if (pkg == "com.android.systemui") return false
+        val phone = setOf("com.android.phone", "com.android.server.telecom", "com.android.incallui", "com.google.android.dialer",
+            "com.android.dialer", "com.oplus.dialer", "com.coloros.dialer", "com.oplus.incallui")
+        if (pkg in phone) return false
+        startActivity(EventAlarmActivity.intent(this))
+        return true
+    }
+
+    private var lastAgendaSchedule = 0L
+
     private var lastOwnerSync = 0L
     private var lastOwnerResearch: Boolean? = null
 
@@ -261,7 +293,7 @@ class GuardAccessibilityService : AccessibilityService() {
             val id = node.viewIdResourceName?.lowercase() ?: ""
             if (txt.isNotEmpty()) {
                 if (AD_MARKERS.any { txt == it || txt.startsWith("$it ") || txt.startsWith("$it·") || txt.contains(" · $it") }) ad = true
-                if (SUGGESTIVE_AD.containsMatchIn(txt) || userWords.any { txt.contains(it) }) suggestive = true
+                if (SUGGESTIVE_AD.containsMatchIn(txt) || AGGRESSIVE_AD.containsMatchIn(txt) || userWords.any { txt.contains(it) }) suggestive = true
                 if (skip == null && SKIP_PHRASES.any { txt.startsWith(it) }) {
                     @Suppress("DEPRECATION")
                     skip = AccessibilityNodeInfo.obtain(clickableSelfOrParent(node) ?: node)
@@ -286,7 +318,7 @@ class GuardAccessibilityService : AccessibilityService() {
             else -> false
         }
         if (!done) performGlobalAction(GLOBAL_ACTION_BACK)
-        android.widget.Toast.makeText(this, "🌿 Anuncio sugestivo saltado", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "🌿 Anuncio saltado", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun clickableSelfOrParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -298,6 +330,12 @@ class GuardAccessibilityService : AccessibilityService() {
             depth++
         }
         return null
+    }
+
+    private fun isLoanApp(pkg: String): Boolean {
+        if (pkg in LOAN_APPS) return true
+        val p = pkg.lowercase()
+        return LOAN_HINTS.any { p.contains(it) }
     }
 
     private fun isDatingApp(pkg: String): Boolean {
@@ -374,6 +412,30 @@ class GuardAccessibilityService : AccessibilityService() {
             "sg.bigo.live", "com.grindrapp.android", "com.okcupid.okcupid", "com.match.android.matchmobile",
             "com.pof.android", "com.zoosk.zoosk", "com.meetme.android", "com.myyearbook.m", "com.sgiggle.production",
             "com.mocospace.android", "com.jaumo", "ru.mamba.client", "com.happn.app", "net.lovoo.android",
+            // Más recientes y con anuncios agresivos (videochat "de amor").
+            "com.hinge.app", "com.chamet.android", "com.livu.app", "com.livu.live", "com.joi.live", "live.joi.app",
+            "com.michat.app", "com.tumile.app", "com.hola.chat", "com.holla.app", "com.livchat.app", "com.sweetmeet.app",
+            "com.paltalk.chat.android", "com.coomeet.app", "com.chatrandom.app", "com.yubo.android", "co.yellw.yellowapp",
+            "enterprises.dating.boo", "com.taimi.app", "com.feeld.app", "com.pure.app", "com.kippo.app", "com.waplog.social",
+            "com.camfrog.live", "com.vtrump.liveu", "com.chatous.chatous", "com.wanjing.mico",
+        )
+
+        /** Préstamos rápidos y "gota a gota" digital. Los bancos no entran aquí. */
+        val LOAN_APPS = setOf(
+            "com.rapicredit.app", "co.juanchotepresta", "com.lineru", "com.kredicity", "com.credifacil",
+            "com.dineroya", "com.mrcash", "com.okcredito", "com.prestamosya",
+        )
+        val LOAN_HINTS = listOf(
+            "prestamo", "presta", "loan", "lending", "credifacil", "rapicredit", "creditoya", "credito.rapido",
+            "dineroya", "dinero.rapido", "cashloan", "quickcash", "kredit", "kredi",
+        )
+
+        /** Anuncios agresivos de préstamos y apps de dinero fácil. */
+        val AGGRESSIVE_AD = Regex(
+            "(pr[eé]stamos? (inmediato|r[aá]pido|al instante|sin|en minutos|f[aá]cil|online|en l[ií]nea)|" +
+                "dinero (r[aá]pido|ya|al instante|en minutos|f[aá]cil|urgente)|cr[eé]dito (r[aá]pido|inmediato|sin|f[aá]cil|al instante)|" +
+                "sin (datacr[eé]dito|historial crediticio|codeudor|papeleo)|aprobaci[oó]n (inmediata|en minutos)|" +
+                "plata (ya|r[aá]pida|al instante)|instant loan|quick loan|cash (now|fast)|gana dinero (f[aá]cil|r[aá]pido|desde casa))"
         )
 
         /** Nombres de paquete típicos de apps de videochat "de amor". */

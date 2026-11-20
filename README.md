@@ -12,6 +12,8 @@ App personal de Android para la desintoxicación digital: bloquea sitios para ad
 | **Modo bloqueo con PIN** | Con el modo bloqueo, el guardián impide abrir en Ajustes las pantallas que apagan la protección. Se pausa 15 minutos con el PIN, o pidiendo un desbloqueo que llega a las 24 horas. |
 
 | **Anuncios sugestivos** | En YouTube, Facebook, Instagram y TikTok, si un anuncio ("Patrocinado", "Publicidad") trae texto tipo "chat de amor", "chicas solteras" o "citas", lo salta: botón *Saltar*, si no pasa al siguiente contenido, y si sigue sale de la pantalla. Las apps de citas y videochat "de amor" se bloquean completas y sus sitios no cargan. |
+| **Préstamos y citas** | Apps de préstamos rápidos ("gota a gota" digital) y de citas/videochat se bloquean al abrirlas (o quedan en pausa con control total). Sus anuncios en YouTube y redes se saltan. |
+| **Agenda con alarma** | Lee los eventos de Google Calendar del teléfono. A la hora de cada uno muestra el evento a pantalla completa, lo lee en voz alta y no deja salir hasta marcar el check, que se habilita a los 5 minutos (con control total, la pantalla queda fijada). Botón de llamada de emergencia. |
 | **Uso del tiempo** | Tiempo y porcentaje de uso de cada app hoy, con un máximo diario por app. Bajar un límite es libre; subirlo o quitarlo pide el PIN. |
 | **Modo investigación** | Si una app agota su tiempo, hasta medianoche solo funcionan el navegador (sin YouTube, redes ni juegos), llamadas, mensajes, bancos y mapas. |
 

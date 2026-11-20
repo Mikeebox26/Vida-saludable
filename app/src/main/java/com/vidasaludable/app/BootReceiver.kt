@@ -8,6 +8,7 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         try { Owner.sync(context) } catch (_: Exception) {}
+        try { Agenda.scheduleNext(context) } catch (_: Exception) {}
         if (Prefs(context).filterEnabled) {
             try { FilterVpnService.startIfAllowed(context) } catch (_: Exception) {}
         }

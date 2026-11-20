@@ -34,6 +34,8 @@ object Owner {
         val admin = admin(context)
         val prefs = Prefs(context)
         try { dpm.setUninstallBlocked(admin, context.packageName, true) } catch (_: Exception) {}
+        // Permite fijar la alarma de la agenda en pantalla (modo kiosco) hasta que se marque el check.
+        try { dpm.setLockTaskPackages(admin, arrayOf(context.packageName)) } catch (_: Exception) {}
 
         // Filtro: VPN siempre activa y sin poder cambiarla desde Ajustes.
         try {
@@ -78,7 +80,9 @@ object Owner {
             .toSet() - context.packageName
         val always = launchable.filter {
             it in GuardAccessibilityService.PRIVATE_ONLY_APPS || it in GuardAccessibilityService.DATING_APPS ||
-                GuardAccessibilityService.DATING_HINTS.any { h -> it.lowercase().contains(h) }
+                it in GuardAccessibilityService.LOAN_APPS ||
+                GuardAccessibilityService.DATING_HINTS.any { h -> it.lowercase().contains(h) } ||
+                GuardAccessibilityService.LOAN_HINTS.any { h -> it.lowercase().contains(h) }
         }.toSet()
         if (!Usage.isResearchMode(prefs)) return always
         return always + launchable.filter { !Usage.allowedDuringResearch(context, prefs, it) }
