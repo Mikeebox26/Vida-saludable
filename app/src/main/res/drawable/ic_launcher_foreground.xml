@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Escudo blanco con una hoja verde: protección + vida saludable. Dentro de la zona segura de 66dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,25 L77,33 L77,52 C77,67 67,79 54,84 C41,79 31,67 31,52 L31,33 Z" />
+    <path android:fillColor="#2E7D32"
+        android:pathData="M44,66 C44,50 54,41 66,40 C66,55 58,66 44,66 Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M45.2,66.8 L44,65.6 C49,59 54,54 60,47.5 L61,48.5 C55.5,55 50.5,60.5 45.2,66.8 Z" />
+</vector>

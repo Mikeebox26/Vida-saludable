@@ -7,7 +7,7 @@ App personal de Android para la desintoxicación digital: bloquea sitios para ad
 | Función | Cómo funciona |
 |---|---|
 | **Filtro de sitios** | Una "VPN local" que solo revisa las consultas DNS dentro del teléfono. Los dominios para adultos reciben "no existe"; el resto se resuelve con el DNS familiar de CleanBrowsing. Fuerza SafeSearch en Google y Bing y el Modo restringido en YouTube. Funciona en todos los navegadores y apps. |
-| **Guardián** | Un servicio de accesibilidad que cierra pestañas de incógnito/privadas (Chrome, Brave, Firefox, Edge, Opera, navegador de Oppo…), bloquea apps que solo navegan en privado (Firefox Focus, Tor) y sale de páginas con palabras prohibidas. |
+| **Guardián** | Solo mira navegadores, juegos y Ajustes: Android no le entrega nada de bancos, billeteras ni otras apps. Un servicio de accesibilidad que cierra pestañas de incógnito/privadas (Chrome, Brave, Firefox, Edge, Opera, navegador de Oppo…), bloquea apps que solo navegan en privado (Firefox Focus, Tor) sale de páginas con palabras prohibidas y cierra anuncios sexuales en juegos. |
 | **Anti desinstalar** | Administrador del dispositivo: no se puede desinstalar sin desactivarlo primero. |
 | **Modo bloqueo con PIN** | Con el modo bloqueo, el guardián impide abrir en Ajustes las pantallas que apagan la protección. Se pausa 15 minutos con el PIN, o pidiendo un desbloqueo que llega a las 24 horas. |
 
@@ -27,6 +27,15 @@ Nada sale del teléfono hacia servidores propios. No hay cuentas ni analíticas.
 5. En Chrome y Brave: desactiva *Usar DNS seguro* (Ajustes > Privacidad y seguridad). En Brave, pon Google como buscador.
 
 Las actualizaciones se instalan encima de la versión anterior, porque todas se firman con la misma llave (`keystore/debug.keystore`).
+
+## Actualizar desde la app
+
+La tarjeta **Actualizaciones** busca la última versión en Releases, la descarga y abre el instalador de Android (un toque para confirmar). Como el repositorio es privado, la app necesita una clave de GitHub de solo lectura:
+
+1. En GitHub: Settings > Developer settings > Personal access tokens > **Fine-grained tokens** > Generate new token.
+2. Repository access: *Only select repositories* > `vida-saludable`.
+3. Permissions > Repository permissions > **Contents: Read-only**. Nada más.
+4. Copia la clave (`github_pat_…`) y pégala en la app con *Pegar clave de GitHub*.
 
 ## Límites conocidos
 
