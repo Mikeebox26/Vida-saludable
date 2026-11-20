@@ -7,7 +7,7 @@ App personal de Android para la desintoxicación digital: bloquea sitios para ad
 | Función | Cómo funciona |
 |---|---|
 | **Filtro de sitios** | Una "VPN local" que solo revisa las consultas DNS dentro del teléfono. Los dominios para adultos reciben "no existe"; el resto se resuelve con el DNS familiar de CleanBrowsing. Fuerza SafeSearch en Google y Bing y el Modo restringido en YouTube. Funciona en todos los navegadores y apps. |
-| **Guardián** | Un servicio de accesibilidad que cierra pestañas de incógnito/privadas (Chrome, Brave, Firefox, Edge, Opera, navegador de Oppo…), bloquea apps que solo navegan en privado (Firefox Focus, Tor) y sale de páginas con palabras prohibidas. |
+| **Guardián** | Solo mira navegadores, juegos y Ajustes: Android no le entrega nada de bancos, billeteras ni otras apps. Un servicio de accesibilidad que cierra pestañas de incógnito/privadas (Chrome, Brave, Firefox, Edge, Opera, navegador de Oppo…), bloquea apps que solo navegan en privado (Firefox Focus, Tor) sale de páginas con palabras prohibidas y cierra anuncios sexuales en juegos. |
 | **Anti desinstalar** | Administrador del dispositivo: no se puede desinstalar sin desactivarlo primero. |
 | **Modo bloqueo con PIN** | Con el modo bloqueo, el guardián impide abrir en Ajustes las pantallas que apagan la protección. Se pausa 15 minutos con el PIN, o pidiendo un desbloqueo que llega a las 24 horas. |
 

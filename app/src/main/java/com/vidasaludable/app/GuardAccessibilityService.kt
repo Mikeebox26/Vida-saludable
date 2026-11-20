@@ -1,7 +1,10 @@
 package com.vidasaludable.app
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -18,14 +21,39 @@ class GuardAccessibilityService : AccessibilityService() {
     private var lastScan = 0L
     private var lastAction = 0L
 
+    private var games: Set<String> = emptySet()
+    private var watched: Set<String> = emptySet()
+
+    private val packagesChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refreshScope()
+    }
+
     override fun onServiceConnected() {
         prefs = Prefs(this)
         running = true
+        refreshScope()
+        registerReceiver(packagesChanged, IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addDataScheme("package")
+        })
         ensureFilter()
+    }
+
+    /** Le dice a Android que solo nos entregue eventos de navegadores, juegos y Ajustes. */
+    private fun refreshScope() {
+        try {
+            games = Scope.games(this)
+            watched = Scope.watched(this)
+            val info = serviceInfo ?: return
+            info.packageNames = watched.toTypedArray()
+            serviceInfo = info
+        } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
         running = false
+        try { unregisterReceiver(packagesChanged) } catch (_: Exception) {}
         super.onDestroy()
     }
 
@@ -33,7 +61,9 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName) return
+        if (pkg == packageName || Scope.isFinance(pkg)) return
+        // Doble seguro: aunque Android nos entregue algo más, solo actuamos sobre lo vigilado.
+        if (pkg !in watched && !isSettingsLike(pkg)) return
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) ensureFilter()
 
@@ -44,7 +74,7 @@ class GuardAccessibilityService : AccessibilityService() {
         }
 
         // Clic en "Nueva pestaña de incógnito" u opciones parecidas.
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg in BROWSERS) {
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg !in games && !isSettingsLike(pkg)) {
             val clicked = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
             if (INCOGNITO_CLICK_PHRASES.any { clicked.contains(it) }) {
                 block("El modo incógnito está bloqueado.", goHome = false)
@@ -60,8 +90,10 @@ class GuardAccessibilityService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         try {
             when {
-                pkg in BROWSERS -> checkBrowser(root)
-                prefs.isLocked && isSettingsLike(pkg) -> checkSettings(root)
+                isSettingsLike(pkg) -> if (prefs.isLocked) checkSettings(root)
+                pkg in games -> checkGame(root)
+                // Lo demás que Android nos entrega son navegadores (ver Scope).
+                else -> checkBrowser(root)
             }
         } finally {
             @Suppress("DEPRECATION") root.recycle()
@@ -87,6 +119,18 @@ class GuardAccessibilityService : AccessibilityService() {
         if (u != null && u.length > 3 && Blocklist.isBlockedUrl(u, prefs.keywords)) {
             block("Esta página está bloqueada.", goHome = false)
         }
+    }
+
+    /** En juegos: si aparece un anuncio con palabras sexuales, se sale de él. */
+    private fun checkGame(root: AccessibilityNodeInfo) {
+        val words = AD_KEYWORDS + prefs.keywords
+        var hit = false
+        walk(root, 0) { node ->
+            val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase()
+            if (txt.length > 2 && words.any { txt.contains(it) }) hit = true
+            !hit
+        }
+        if (hit) block("Anuncio inapropiado bloqueado.", goHome = false)
     }
 
     private fun checkSettings(root: AccessibilityNodeInfo) {
@@ -137,7 +181,7 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private fun isSettingsLike(pkg: String) =
-        pkg.contains("settings") || pkg.contains("packageinstaller") ||
+        pkg in Scope.SETTINGS_PACKAGES || pkg.contains("settings") || pkg.contains("packageinstaller") ||
             pkg.contains("safecenter") || pkg.contains("securitypermission") ||
             pkg == "com.google.android.permissioncontroller"
 
@@ -183,6 +227,13 @@ class GuardAccessibilityService : AccessibilityService() {
             ":id/url_bar", ":id/url_field", ":id/location_bar_edit_text", ":id/search_box_text",
             ":id/mozac_browser_toolbar_url_view", ":id/url", ":id/omnibarTextInput",
             ":id/location_bar", ":id/address_bar_edit_text",
+        )
+
+        // Frases típicas de anuncios sexuales dentro de juegos.
+        val AD_KEYWORDS = listOf(
+            "hot singles", "solteras cerca", "chicas solteras", "mujeres solteras", "citas calientes",
+            "chicas calientes", "sexy", "desnud", "nude", "18+", "xxx", "porn", "onlyfans", "hentai",
+            "milf", "nsfw", "camgirl", "webcam girls", "adult dating", "citas para adultos",
         )
 
         // Ajustes que sirven para apagar la protección.

@@ -29,10 +29,10 @@ class BlockedActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(pad, pad, pad, pad)
-            setBackgroundColor(Color.parseColor("#1B5E20"))
+            background = Ui.gradient(0f)
         }
         layout.addView(TextView(this).apply {
-            text = "🛡️"
+            text = "🌿"
             textSize = 64f
             gravity = Gravity.CENTER
         })

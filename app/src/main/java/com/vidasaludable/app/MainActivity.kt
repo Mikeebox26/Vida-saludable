@@ -7,19 +7,24 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.Typeface
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
-import android.view.View
-import android.widget.Button
+import android.view.Gravity
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
+import com.vidasaludable.app.Ui.card
+import com.vidasaludable.app.Ui.cardHeader
+import com.vidasaludable.app.Ui.dp
+import com.vidasaludable.app.Ui.label
+import com.vidasaludable.app.Ui.primaryButton
+import com.vidasaludable.app.Ui.spacer
 import java.text.DateFormat
 import java.util.Date
 
@@ -33,14 +38,15 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        @Suppress("DEPRECATION")
+        window.statusBarColor = Color.parseColor(Ui.GREEN_DARK)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val p = dp(16)
-            setPadding(p, dp(32), p, dp(32))
+            setPadding(dp(16), dp(16), dp(16), dp(32))
         }
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(Color.parseColor("#F5F7F5"))
+            setBackgroundColor(Color.parseColor(Ui.BG))
             addView(content)
         })
     }
@@ -53,105 +59,204 @@ class MainActivity : Activity() {
     private fun render() {
         content.removeAllViews()
         val locked = prefs.isLocked
-        title("Vida Saludable")
-        text("Tu escudo contra el contenido que no quieres en tu vida.")
+        val vpnOn = FilterVpnService.running
+        val guardOn = GuardAccessibilityService.running
+        val adminOn = dpm.isAdminActive(admin)
+        val lockOn = prefs.lockEnabled
+        val done = listOf(vpnOn, guardOn, adminOn, lockOn).count { it }
+
+        header(done)
 
         // 1. Filtro de sitios
-        val vpnOn = FilterVpnService.running
-        section("1. Filtro de sitios para adultos", vpnOn,
-            "Bloquea páginas para adultos en todos los navegadores y apps, y obliga a Google y YouTube a usar el modo seguro.")
-        if (!vpnOn) button("Activar filtro") { startVpn() }
-        else if (!locked) button("Apagar filtro") {
-            prefs.filterEnabled = false
-            startService(Intent(this, FilterVpnService::class.java).setAction(FilterVpnService.ACTION_STOP))
-            content.postDelayed({ render() }, 500)
-        }
-        if (vpnOn) button("Hacerlo permanente (VPN siempre activa)") {
-            Toast.makeText(this, "Toca el engranaje de Vida Saludable y activa \"VPN siempre activa\" y \"Bloquear conexiones sin VPN\".", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+        step("1", "Filtro de sitios para adultos", vpnOn,
+            "Bloquea páginas para adultos en todos los navegadores y apps, y obliga a Google y YouTube a usar el modo seguro.") {
+            if (!vpnOn) add(primaryButton("Activar filtro") { startVpn() })
+            else {
+                add(primaryButton("Hacerlo permanente", filled = false) {
+                    toast("Toca el engranaje de Vida Saludable y activa \"VPN siempre activa\" y \"Bloquear conexiones sin VPN\".")
+                    startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                })
+                if (!locked) add(primaryButton("Apagar filtro", filled = false) {
+                    prefs.filterEnabled = false
+                    startService(Intent(this, FilterVpnService::class.java).setAction(FilterVpnService.ACTION_STOP))
+                    content.postDelayed({ render() }, 500)
+                })
+            }
         }
 
         // 2. Guardián
-        val guardOn = GuardAccessibilityService.running
-        section("2. Guardián (bloquea incógnito)", guardOn,
-            "Cierra las pestañas de incógnito o privadas en Chrome, Brave y otros navegadores, y sale de páginas con palabras prohibidas.")
-        if (!guardOn) button("Activar guardián") {
-            AlertDialog.Builder(this)
-                .setTitle("Activar guardián")
-                .setMessage("En la lista, busca \"Vida Saludable: guardián\" (puede estar en \"Apps descargadas\" o \"Servicios instalados\") y actívalo.\n\nEn Oppo: si no te deja, ve a Ajustes > Apps > Vida Saludable > menú ⋮ > \"Permitir ajustes restringidos\" y vuelve a intentarlo.")
-                .setPositiveButton("Abrir ajustes") { _, _ -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                .show()
+        step("2", "Guardián contra incógnito", guardOn,
+            "Cierra las pestañas de incógnito o privadas y sale de páginas o anuncios con palabras prohibidas. " +
+                "Solo mira navegadores, juegos y Ajustes: bancos, billeteras y tarjetas nunca.") {
+            if (!guardOn) {
+                add(label(
+                    "Android protege este permiso en apps instaladas desde un APK. Hazlo así:\n\n" +
+                        "1. Toca \"Abrir accesibilidad\", entra en \"Vida Saludable: guardián\" e intenta activarlo. " +
+                        "Si sale \"A la app se le negó el acceso\", toca Cerrar.\n" +
+                        "2. Toca \"Permitir ajustes restringidos\": se abre la información de la app. " +
+                        "Toca el menú ⋮ (arriba a la derecha) > \"Permitir ajustes restringidos\" y confirma con tu huella o PIN.\n" +
+                        "3. Vuelve a \"Abrir accesibilidad\" y activa el guardián.",
+                    14f, Ui.MUTED,
+                ).apply {
+                    background = Ui.rounded(Ui.AMBER_BG, dp(12).toFloat())
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(12) }
+                })
+                add(primaryButton("Abrir accesibilidad") {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                })
+                add(primaryButton("Permitir ajustes restringidos", filled = false) {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                })
+            }
+            add(primaryButton("Ver qué apps vigila", filled = false) { showWatched() })
         }
 
         // 3. Anti desinstalación
-        val adminOn = dpm.isAdminActive(admin)
-        section("3. Protección contra desinstalar", adminOn,
-            "Mientras esté activa, la app no se puede desinstalar sin desactivarla primero.")
-        if (!adminOn) button("Activar protección") {
-            startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
-                .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
-                .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.admin_description)))
+        step("3", "Protección contra desinstalar", adminOn,
+            "Mientras esté activa, la app no se puede desinstalar sin desactivarla primero.") {
+            if (!adminOn) add(primaryButton("Activar protección") {
+                startActivity(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, getString(R.string.admin_description)))
+            })
         }
 
         // 4. Modo bloqueo con PIN
-        section("4. Modo bloqueo con PIN", locked,
-            "Con el modo bloqueo, nadie puede apagar el filtro, el guardián ni desinstalar la app desde Ajustes sin el PIN. Idea: pide a una persona de confianza que invente el PIN y lo guarde ella.")
-        when {
-            !prefs.hasPin -> button("Crear PIN") { askPin("Crea un PIN (mínimo 4 números)") { pin ->
-                if (pin.length < 4) toast("El PIN debe tener al menos 4 números")
-                else { prefs.setPin(pin); toast("PIN guardado"); render() }
-            } }
-            !prefs.lockEnabled -> {
-                button("Activar modo bloqueo") {
-                    if (!guardOn) toast("Primero activa el guardián")
-                    else { prefs.lockEnabled = true; prefs.unlockedUntil = 0; render() }
+        step("4", "Modo bloqueo con PIN", lockOn,
+            "Nadie puede apagar el filtro, el guardián ni desinstalar la app desde Ajustes sin el PIN. " +
+                "Idea: pide a una persona de confianza que invente el PIN y lo guarde.") {
+            when {
+                !prefs.hasPin -> add(primaryButton("Crear PIN") { askPin("Crea un PIN (mínimo 4 números)") { pin ->
+                    if (pin.length < 4) toast("El PIN debe tener al menos 4 números")
+                    else { prefs.setPin(pin); toast("PIN guardado"); render() }
+                } })
+                !lockOn -> {
+                    add(primaryButton("Activar modo bloqueo") {
+                        if (!GuardAccessibilityService.running) toast("Primero activa el guardián")
+                        else { prefs.lockEnabled = true; prefs.unlockedUntil = 0; render() }
+                    })
+                    add(primaryButton("Cambiar PIN", filled = false) {
+                        askPin("Nuevo PIN") { pin -> if (pin.length >= 4) { prefs.setPin(pin); toast("PIN cambiado") } }
+                    })
                 }
-                button("Cambiar PIN") { askPin("Nuevo PIN") { pin -> if (pin.length >= 4) { prefs.setPin(pin); toast("PIN cambiado") } } }
-            }
-            locked -> {
-                button("Pausar 15 minutos con PIN") { askPin("Escribe tu PIN") { pin ->
-                    if (prefs.checkPin(pin)) {
-                        prefs.unlockedUntil = System.currentTimeMillis() + Prefs.PAUSE_MS
-                        toast("Protección en pausa 15 minutos"); render()
-                    } else toast("PIN incorrecto")
-                } }
-                val req = prefs.unlockRequestedAt
-                if (req == 0L) button("Olvidé el PIN: desbloquear en 24 horas") {
-                    AlertDialog.Builder(this)
-                        .setMessage("Dentro de 24 horas podrás entrar 15 minutos sin PIN. Si en ese tiempo cambias de opinión, puedes cancelarlo. ¿Seguro?")
-                        .setPositiveButton("Sí") { _, _ -> prefs.unlockRequestedAt = System.currentTimeMillis(); render() }
-                        .setNegativeButton("No", null).show()
-                } else {
-                    text("Desbloqueo pedido. Disponible desde: " +
-                        DateFormat.getDateTimeInstance().format(Date(req + Prefs.UNLOCK_WAIT_MS)))
-                    button("Cancelar desbloqueo") { prefs.unlockRequestedAt = 0; render() }
+                locked -> {
+                    add(primaryButton("Pausar 15 minutos con PIN", filled = false) { askPin("Escribe tu PIN") { pin ->
+                        if (prefs.checkPin(pin)) {
+                            prefs.unlockedUntil = System.currentTimeMillis() + Prefs.PAUSE_MS
+                            toast("Protección en pausa 15 minutos"); render()
+                        } else toast("PIN incorrecto")
+                    } })
+                    val req = prefs.unlockRequestedAt
+                    if (req == 0L) add(primaryButton("Olvidé el PIN: desbloquear en 24 horas", filled = false) {
+                        AlertDialog.Builder(this)
+                            .setMessage("Dentro de 24 horas podrás entrar 15 minutos sin PIN. Si cambias de opinión, puedes cancelarlo. ¿Seguro?")
+                            .setPositiveButton("Sí") { _, _ -> prefs.unlockRequestedAt = System.currentTimeMillis(); render() }
+                            .setNegativeButton("No", null).show()
+                    }) else {
+                        add(label("Desbloqueo pedido. Disponible desde: " +
+                            DateFormat.getDateTimeInstance().format(Date(req + Prefs.UNLOCK_WAIT_MS)), 14f, Ui.MUTED))
+                        add(primaryButton("Cancelar desbloqueo", filled = false) { prefs.unlockRequestedAt = 0; render() })
+                    }
                 }
-            }
-            else -> {
-                val until = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(prefs.unlockedUntil))
-                text("En pausa hasta las $until. Puedes cambiar ajustes ahora.")
-                button("Volver a bloquear ya") { prefs.unlockedUntil = 0; render() }
-                button("Quitar modo bloqueo") { prefs.lockEnabled = false; render() }
+                else -> {
+                    val until = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(prefs.unlockedUntil))
+                    add(label("En pausa hasta las $until. Puedes cambiar ajustes ahora.", 14f, Ui.AMBER, bold = true))
+                    add(primaryButton("Volver a bloquear ya") { prefs.unlockedUntil = 0; render() })
+                    add(primaryButton("Quitar modo bloqueo", filled = false) { prefs.lockEnabled = false; render() })
+                }
             }
         }
 
         // 5. Palabras prohibidas
-        section("5. Palabras prohibidas", null,
-            "Si una dirección o búsqueda contiene alguna de estas palabras, el guardián sale de la página. Sepáralas con comas.")
-        val field = EditText(this).apply {
-            setText(prefs.keywords.joinToString(", "))
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            minLines = 3
-            isEnabled = !locked
-        }
-        content.addView(field)
-        if (locked) text("Para quitar palabras, pausa la protección con tu PIN.")
-        else button("Guardar palabras") {
-            prefs.keywords = field.text.toString().split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
-            toast("Palabras guardadas")
+        step("5", "Palabras prohibidas", null,
+            "Si una dirección, búsqueda o anuncio de un juego contiene alguna de estas palabras, el guardián lo cierra. Sepáralas con comas.") {
+            val field = EditText(this@MainActivity).apply {
+                setText(prefs.keywords.joinToString(", "))
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                minLines = 3
+                gravity = Gravity.TOP
+                isEnabled = !locked
+                background = Ui.rounded(Ui.BG, dp(12).toFloat(), "#DCE8DF", dp(1))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(12) }
+            }
+            add(field)
+            if (locked) add(label("Para quitar palabras, pausa la protección con tu PIN.", 13f, Ui.MUTED))
+            else add(primaryButton("Guardar palabras", filled = false) {
+                prefs.keywords = field.text.toString().split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
+                toast("Palabras guardadas")
+            })
         }
 
-        text("\nConsejos:\n• En Brave, cambia el buscador a Google (Ajustes > Buscador) para que funcione la búsqueda segura.\n• En Chrome y Brave, desactiva \"Usar DNS seguro\" (Ajustes > Privacidad y seguridad).\n• En Oppo, permite que la app funcione en segundo plano: Ajustes > Batería > Vida Saludable > Permitir actividad en segundo plano.")
+        // Consejos
+        val tips = card()
+        tips.addView(label("Consejos para tu Oppo", 16f, Ui.TEXT, bold = true))
+        tips.addView(label(
+            "• Batería: Ajustes > Batería > Vida Saludable > Permitir actividad en segundo plano.\n" +
+                "• Chrome y Brave: desactiva \"Usar DNS seguro\" en Privacidad y seguridad.\n" +
+                "• Brave: pon Google como buscador para que funcione la búsqueda segura.",
+            14f, Ui.MUTED,
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        content.addView(tips)
+    }
+
+    private fun header(done: Int) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.gradient(dp(24).toFloat())
+            setPadding(dp(20), dp(24), dp(20), dp(22))
+        }
+        box.addView(label("🌿  Vida Saludable", 26f, "#FFFFFF", bold = true))
+        box.addView(label("Tu tiempo y tu mente, de vuelta en tus manos.", 15f, "#E0F2F1").apply {
+            setPadding(0, dp(6), 0, dp(16))
+        })
+        box.addView(label(
+            if (done == 4) "Protección completa ✅" else "Protección: $done de 4 pasos activos",
+            14f, "#FFFFFF", bold = true,
+        ))
+        box.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 4
+            progress = done
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#80FFFFFF"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8),
+            ).apply { topMargin = dp(8) }
+        })
+        content.addView(box)
+        content.addView(spacer(4))
+    }
+
+    private class StepScope(val box: LinearLayout) {
+        fun add(v: android.view.View) = box.addView(v)
+    }
+
+    private fun step(number: String, title: String, on: Boolean?, desc: String, body: StepScope.() -> Unit) {
+        val box = card()
+        box.addView(cardHeader(number, title, on))
+        box.addView(label(desc, 14f, Ui.MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        StepScope(box).body()
+        content.addView(box)
+    }
+
+    private fun showWatched() {
+        val browsers = Scope.browsers(this).map { Scope.label(this, it) }.sorted()
+        val games = Scope.games(this).map { Scope.label(this, it) }.sorted()
+        val msg = buildString {
+            append("Navegadores (${browsers.size}):\n")
+            append(browsers.joinToString("\n") { "• $it" }.ifEmpty { "Ninguno" })
+            append("\n\nJuegos (${games.size}):\n")
+            append(games.joinToString("\n") { "• $it" }.ifEmpty { "Ninguno" })
+            append("\n\nTambién Ajustes, solo para que no se apague la protección sin tu PIN.")
+            append("\n\nTodas las demás apps (bancos, tarjetas, billeteras, mensajes…) quedan fuera: Android no le muestra nada de ellas al guardián.")
+        }
+        AlertDialog.Builder(this).setTitle("Apps que vigila el guardián").setMessage(msg)
+            .setPositiveButton("Entendido", null).show()
     }
 
     private fun startVpn() {
@@ -179,30 +284,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancelar", null).show()
     }
 
-    private fun title(s: String) = content.addView(TextView(this).apply {
-        text = s; textSize = 28f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#1B5E20"))
-    })
-
-    private fun text(s: String) = content.addView(TextView(this).apply {
-        text = s; textSize = 15f; setTextColor(Color.parseColor("#37474F")); setPadding(0, dp(4), 0, dp(4))
-    })
-
-    private fun section(name: String, on: Boolean?, desc: String) {
-        content.addView(View(this).apply { minimumHeight = dp(20) })
-        val status = when (on) { true -> "  ✅ Activo"; false -> "  ⚪ Apagado"; null -> "" }
-        content.addView(TextView(this).apply {
-            text = name + status; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.parseColor("#212121"))
-        })
-        text(desc)
-    }
-
-    private fun button(label: String, onClick: () -> Unit) = content.addView(Button(this).apply {
-        text = label; isAllCaps = false; setOnClickListener { onClick() }
-    })
-
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
     companion object { private const val REQ_VPN = 1 }
 }
