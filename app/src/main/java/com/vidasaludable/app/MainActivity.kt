@@ -1,6 +1,16 @@
 package com.vidasaludable.app
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.NotificationManager
+import android.net.Uri
+import android.provider.Settings
+import android.text.InputType
+import android.widget.EditText
+import android.widget.Toast
+import java.text.DateFormat
+import java.util.Date
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
@@ -101,5 +111,76 @@ class MainActivity : Activity() {
         }
         usage.addView(primaryButton("Ver uso y límites") { startActivity(Intent(this, UsageActivity::class.java)) })
         content.addView(usage)
+
+        agendaCard()
     }
+
+    // ---------- Agenda con alarma ----------
+
+    private fun agendaCard() {
+        val c = card()
+        val on = prefs.agendaEnabled
+        c.addView(cardHeader("📅", "Agenda con alarma", on))
+        c.addView(label(
+            "Lee los eventos de tu Google Calendar. A la hora de cada uno, el teléfono muestra el evento en toda la pantalla, " +
+                "lo lee en voz alta y no te deja salir hasta marcar el check, que se habilita a los 5 minutos.",
+            14f, Ui.MUTED,
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        when {
+            !Agenda.hasPermission(this) -> c.addView(primaryButton("Permitir leer el calendario") {
+                requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQ_CAL)
+            })
+            !on -> c.addView(primaryButton("Activar agenda con alarma") {
+                prefs.agendaEnabled = true
+                GuardAccessibilityService.instance?.refreshScope()
+                Thread { Agenda.scheduleNext(this) }.start()
+                render()
+            })
+            else -> {
+                if (Build.VERSION.SDK_INT >= 34 && !getSystemService(NotificationManager::class.java).canUseFullScreenIntent()) {
+                    c.addView(label("Falta permitir que la alarma salga en pantalla completa.", 14f, Ui.AMBER, bold = true)
+                        .apply { setPadding(0, dp(8), 0, 0) })
+                    c.addView(primaryButton("Permitir pantalla completa") {
+                        startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+                    })
+                }
+                val events = Agenda.upcoming(this, days = 2, limit = 3)
+                c.addView(label(if (events.isEmpty()) "No hay eventos en los próximos 2 días." else "Próximos eventos:",
+                    14f, Ui.TEXT, bold = true).apply { setPadding(0, dp(10), 0, dp(2)) })
+                val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+                events.forEach { c.addView(label("• ${fmt.format(Date(it.begin))}  ${it.title}", 14f, Ui.MUTED)) }
+                c.addView(primaryButton("Probar alarma (15 segundos)", filled = false) {
+                    prefs.activeEvent = listOf("Prueba de Vida Saludable", "Así se verá y sonará cada evento de tu calendario.",
+                        "", System.currentTimeMillis().toString()).joinToString("\u001F")
+                    prefs.activeEventSince = System.currentTimeMillis()
+                    startActivity(EventAlarmActivity.intent(this, test = true))
+                })
+                c.addView(primaryButton("Apagar agenda (pide PIN)", filled = false) { askPinThen {
+                    prefs.agendaEnabled = false
+                    GuardAccessibilityService.instance?.refreshScope()
+                    Thread { Agenda.scheduleNext(this) }.start()
+                    render()
+                } })
+            }
+        }
+        content.addView(c)
+    }
+
+    private fun askPinThen(action: () -> Unit) {
+        if (!prefs.needsPin) { action(); return }
+        val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD }
+        AlertDialog.Builder(this).setTitle("Escribe tu PIN").setView(input)
+            .setPositiveButton("Aceptar") { _, _ ->
+                if (prefs.checkPin(input.text.toString())) action()
+                else Toast.makeText(this, "PIN incorrecto", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_CAL) render()
+    }
+
+    companion object { private const val REQ_CAL = 5 }
 }

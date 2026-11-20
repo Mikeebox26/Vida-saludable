@@ -83,6 +83,25 @@ class Prefs(context: Context) {
         get() = HashSet(sp.getStringSet("suspended", emptySet()) ?: emptySet())
         set(v) = sp.edit().putStringSet("suspended", HashSet(v)).apply()
 
+    /** Agenda con alarma activada. */
+    var agendaEnabled: Boolean
+        get() = sp.getBoolean("agenda_enabled", false)
+        set(v) = sp.edit().putBoolean("agenda_enabled", v).apply()
+
+    /** Último evento que ya sonó (id@inicio), para no repetirlo. */
+    var lastFiredEvent: String
+        get() = sp.getString("last_fired_event", "") ?: ""
+        set(v) = sp.edit().putString("last_fired_event", v).apply()
+
+    /** Evento en pantalla esperando el check (título, descripción, lugar, inicio). null = ninguno. */
+    var activeEvent: String?
+        get() = sp.getString("active_event", null)
+        set(v) = sp.edit().putString("active_event", v).apply()
+
+    var activeEventSince: Long
+        get() = sp.getLong("active_event_since", 0L)
+        set(v) = sp.edit().putLong("active_event_since", v).apply()
+
     /** Protección en pausa con el PIN (o no hay PIN que la proteja). */
     val isPaused: Boolean get() = System.currentTimeMillis() < unlockedUntil
 
@@ -112,6 +131,7 @@ class Prefs(context: Context) {
 
     companion object {
         const val PAUSE_MS = 15 * 60 * 1000L
+        const val EVENT_WAIT_MS = 5 * 60 * 1000L
         const val UNLOCK_WAIT_MS = 24 * 60 * 60 * 1000L
         const val DEFAULT_KEYWORDS = "porn,porno,xxx,hentai,nsfw,desnuda,desnudas,nudes,onlyfans,xvideos,xnxx,pornhub"
     }
