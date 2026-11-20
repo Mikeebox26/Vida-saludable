@@ -12,6 +12,8 @@
 - Bloqueo: HOME inmediato + pantalla gris con frases + killBackgroundProcesses; revisión cada 3 s en modo investigación.
 - Control total opcional (device owner vía `adb shell dpm set-device-owner com.vidasaludable.app/.AdminReceiver`, requiere quitar cuentas): apps suspendidas grises con candado, Chrome sin incógnito, VPN fija, sin desinstalar, lock task en alarma. Se quita con PIN.
 - Agenda: lee Google Calendar (CalendarContract), alarma a pantalla completa con voz, check tras 5 min, botón de emergencia.
+- Compromiso de 30 días: el bloqueo de incógnito y la protección contra desinstalar (admin y control total) se apagan solos a los 30 días, con botón para renovar.
+- Filtros > Estado de la protección: diagnóstico y botón "Reiniciar protección". Tras actualizar o encender, si el guardián quedó apagado llega un aviso.
 - Actualizador en la app con token fine-grained de solo lectura.
 
 ## Problema abierto

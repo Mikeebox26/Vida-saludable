@@ -102,6 +102,15 @@ class Prefs(context: Context) {
         get() = sp.getLong("active_event_since", 0L)
         set(v) = sp.edit().putLong("active_event_since", v).apply()
 
+    /** Inicio del compromiso de 30 días (incógnito y anti desinstalación). 0 = aún no empieza. */
+    var commitmentStart: Long
+        get() = sp.getLong("commitment_start", 0L)
+        set(v) = sp.edit().putLong("commitment_start", v).apply()
+
+    var commitmentEndedHandled: Boolean
+        get() = sp.getBoolean("commitment_ended", false)
+        set(v) = sp.edit().putBoolean("commitment_ended", v).apply()
+
     /** Protección en pausa con el PIN (o no hay PIN que la proteja). */
     val isPaused: Boolean get() = System.currentTimeMillis() < unlockedUntil
 

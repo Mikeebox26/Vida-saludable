@@ -67,6 +67,7 @@ class FiltersActivity : Activity() {
         val done = listOf(vpnOn, guardOn, adminOn, lockOn).count { it }
 
         header(done)
+        statusCard()
 
         // 1. Filtro de sitios
         step("1", "Filtro de sitios para adultos", vpnOn,
@@ -321,6 +322,62 @@ class FiltersActivity : Activity() {
                 render()
             }
         }.start()
+    }
+
+    /** Diagnóstico rápido, reinicio de la protección y compromiso de 30 días. */
+    private fun statusCard() {
+        Commitment.start(prefs)
+        val guardEnabled = Commitment.guardianEnabled(this)
+        val guardRunning = GuardAccessibilityService.running
+        val c = card()
+        c.addView(label("Estado de la protección", 17f, Ui.TEXT, bold = true))
+        val lines = listOf(
+            (if (FilterVpnService.running) "✅" else "⚪") + " Filtro de sitios",
+            when {
+                guardRunning -> "✅ Guardián funcionando"
+                guardEnabled -> "⚠️ Guardián encendido pero detenido: toca Reiniciar"
+                else -> "⚪ Guardián apagado en Accesibilidad"
+            },
+            (if (Usage.isResearchMode(prefs)) "📚 Modo investigación activo" else "⚪ Modo investigación apagado (se activa al agotar un límite o a mano)"),
+            (if (Owner.isOwner(this)) "🔒 Control total activo" else "⚪ Control total no activado"),
+            if (Commitment.active(prefs)) "⏳ Incógnito y anti desinstalar: quedan ${Commitment.daysLeft(prefs)} de ${Commitment.DAYS} días"
+            else "✔️ Terminaron los ${Commitment.DAYS} días de incógnito y anti desinstalar",
+        )
+        c.addView(label(lines.joinToString("\n"), 14f, Ui.MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        c.addView(primaryButton("Reiniciar protección") { restartProtection() })
+        if (!guardEnabled) c.addView(primaryButton("Abrir accesibilidad", filled = false) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        c.addView(primaryButton(
+            if (Commitment.active(prefs)) "Reiniciar los 30 días desde hoy" else "Renovar 30 días más", filled = false,
+        ) {
+            AlertDialog.Builder(this)
+                .setMessage("El bloqueo de incógnito y la protección contra desinstalar seguirán ${Commitment.DAYS} días desde hoy. Al terminar se apagan solos.")
+                .setPositiveButton("Renovar") { _, _ ->
+                    Thread { Commitment.renew(this) }.start()
+                    if (!dpm.isAdminActive(admin)) toast("Vuelve a activar la protección contra desinstalar (paso 3).")
+                    content.postDelayed({ render() }, 400)
+                }
+                .setNegativeButton("Cancelar", null).show()
+        })
+        content.addView(c)
+    }
+
+    private fun restartProtection() {
+        if (prefs.filterEnabled) {
+            startService(Intent(this, FilterVpnService::class.java).setAction(FilterVpnService.ACTION_STOP))
+            content.postDelayed({ try { FilterVpnService.startIfAllowed(this) } catch (_: Exception) {} }, 1200)
+        }
+        GuardAccessibilityService.instance?.restart()
+        Thread {
+            try { Owner.sync(this) } catch (_: Exception) {}
+            try { Agenda.scheduleNext(this) } catch (_: Exception) {}
+        }.start()
+        val msg = if (Commitment.guardianEnabled(this) && !GuardAccessibilityService.running)
+            "Android no ha iniciado el guardián. Apágalo y vuelve a encenderlo en Accesibilidad."
+        else "Protección reiniciada ✅"
+        toast(msg)
+        content.postDelayed({ render() }, 2000)
     }
 
     private fun header(done: Int) {
