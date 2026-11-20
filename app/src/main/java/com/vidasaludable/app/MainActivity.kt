@@ -163,7 +163,7 @@ class MainActivity : Activity() {
         c.addView(cardHeader("📅", "Agenda con alarma", on))
         c.addView(label(
             "Lee los eventos de tu Google Calendar. A la hora de cada uno, el teléfono muestra el evento en toda la pantalla, " +
-                "lo lee en voz alta y no te deja salir hasta marcar el check, que se habilita a los 3 minutos.",
+                "lo lee en voz alta y no te deja salir hasta marcar el check, que se habilita a los 2 minutos.",
             14f, Ui.MUTED,
         ).apply { setPadding(0, dp(8), 0, 0) })
         when {
