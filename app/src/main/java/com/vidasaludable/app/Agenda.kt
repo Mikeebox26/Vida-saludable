@@ -24,7 +24,8 @@ object Agenda {
         /** Minutos antes del inicio en que el calendario avisa (el recordatorio más temprano). 0 = sin recordatorio. */
         var reminderMin: Int = 0
         /** Hora a la que salta la alarma. */
-        fun trigger(prefs: Prefs) = if (prefs.alarmAtReminder && reminderMin > 0) begin - reminderMin * 60_000L else begin
+        fun trigger(prefs: Prefs) =
+            if (prefs.alarmAtReminder && reminderMin in 1..MAX_REMINDER_MIN) begin - reminderMin * 60_000L else begin
     }
 
     fun hasPermission(context: Context) =
@@ -101,7 +102,10 @@ object Agenda {
         )
         if (!prefs.agendaEnabled) { am.cancel(pi); return }
         val now = System.currentTimeMillis()
-        val next = upcoming(context).filter { it.end > now && it.key != prefs.lastFiredEvent }
+        val fired = prefs.firedEvents
+        // Solo alarmas que aún no sonaron y cuya hora no pasó hace más de unos minutos
+        // (antes, eventos ya pasados se turnaban y la alarma saltaba sin parar).
+        val next = upcoming(context).filter { it.key !in fired && it.end > now && it.trigger(prefs) >= now - LATE_MS }
             .minByOrNull { it.trigger(prefs) } ?: run { am.cancel(pi); return }
         val at = next.trigger(prefs)
         val show = PendingIntent.getActivity(
@@ -118,6 +122,7 @@ object Agenda {
     fun fire(context: Context, ev: Event) {
         val prefs = Prefs(context)
         prefs.lastFiredEvent = ev.key
+        markFired(prefs, ev.key)
         prefs.activeEvent = listOf(ev.title, ev.description, ev.location, ev.begin.toString()).joinToString("\u001F")
         prefs.activeEventSince = System.currentTimeMillis()
         val intent = EventAlarmActivity.intent(context)
@@ -141,6 +146,18 @@ object Agenda {
         try { context.startActivity(intent) } catch (_: Exception) {}
     }
 
+    /** Guarda el evento como ya sonado y olvida los de hace más de 2 días. */
+    fun markFired(prefs: Prefs, key: String) {
+        val old = System.currentTimeMillis() - 2 * 86_400_000L
+        prefs.firedEvents = prefs.firedEvents.filter { (it.substringAfter('@').toLongOrNull() ?: 0L) > old }.toSet() + key
+    }
+
+    /** Una alarma que no sonó a tiempo (teléfono apagado, etc.) solo se recupera dentro de este margen. */
+    const val LATE_MS = 10 * 60_000L
+
+    /** Recordatorios de más de 2 horas (p. ej. "1 día antes") no adelantan la alarma: suena a la hora del evento. */
+    const val MAX_REMINDER_MIN = 120
+
     fun clearNotification(context: Context) =
         context.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
 
@@ -154,8 +171,10 @@ class AgendaReceiver : BroadcastReceiver() {
         val prefs = Prefs(context)
         if (prefs.agendaEnabled) {
             val now = System.currentTimeMillis()
+            val fired = prefs.firedEvents
             val ev = Agenda.upcoming(context, days = 2)
-                .firstOrNull { it.trigger(prefs) <= now + 60_000 && it.end > now - 60_000 && it.key != prefs.lastFiredEvent }
+                .filter { it.key !in fired && it.end > now && it.trigger(prefs) in (now - Agenda.LATE_MS)..(now + 60_000) }
+                .minByOrNull { it.trigger(prefs) }
             if (ev != null) Agenda.fire(context, ev)
         }
         Agenda.scheduleNext(context)

@@ -89,6 +89,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("agenda_enabled", v).apply()
 
     /** Último evento que ya sonó (id@inicio), para no repetirlo. */
+    /** Alarmas que ya sonaron ("idEvento@inicio"). Evita que un evento vuelva a sonar. */
+    var firedEvents: Set<String>
+        get() = HashSet(sp.getStringSet("fired_events", emptySet()) ?: emptySet())
+        set(v) = sp.edit().putStringSet("fired_events", HashSet(v)).apply()
+
     var lastFiredEvent: String
         get() = sp.getString("last_fired_event", "") ?: ""
         set(v) = sp.edit().putString("last_fired_event", v).apply()
