@@ -100,6 +100,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        removeAdButton()
         handler.removeCallbacks(ticker)
         running = false
         try { unregisterReceiver(packagesChanged) } catch (_: Exception) {}
@@ -115,7 +116,11 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Llamada entrante con la capa gris puesta: quitarla para poder contestar.
+        if (overlay != null && pkg in PHONE_APPS) hideOverlay(goHome = false)
+
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (adButton != null && pkg !in SOCIAL_APPS) removeAdButton()
             ensureFilter()
             currentPkg = pkg
             if (holdEventAlarm(pkg)) return
@@ -200,8 +205,9 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
         if (u != null && Usage.isResearchMode(prefs)) {
-            val host = u.lowercase().substringAfter("://").substringBefore('/').substringBefore('?')
-            if (host.contains('.') && Blocklist.isEntertainment(host)) {
+            val lower = u.lowercase()
+            val host = lower.substringAfter("://").substringBefore('/').substringBefore('?')
+            if ((host.contains('.') && Blocklist.isEntertainment(host)) || Blocklist.ENTERTAINMENT_WORDS.any { lower.contains(it) }) {
                 block("Modo investigación: el navegador es solo para estudiar e investigar hoy.", goHome = false)
             }
         }
@@ -266,8 +272,7 @@ class GuardAccessibilityService : AccessibilityService() {
         lastTimeCheck[pkg] = now
         if (Usage.overLimit(this, prefs, pkg)) {
             Usage.startResearchMode(prefs, pkg)
-            refreshScope()
-            syncOwner(force = true)
+            onResearchStarted()
             block("Se acabó el tiempo de ${Scope.label(this, pkg)} por hoy. Empieza el modo investigación.", goHome = true, pkg = pkg)
             return true
         }
@@ -279,9 +284,7 @@ class GuardAccessibilityService : AccessibilityService() {
         if (prefs.activeEvent == null) return false
         if (System.currentTimeMillis() - prefs.activeEventSince > 2 * 3_600_000L) { prefs.activeEvent = null; return false }
         if (pkg == "com.android.systemui") return false
-        val phone = setOf("com.android.phone", "com.android.server.telecom", "com.android.incallui", "com.google.android.dialer",
-            "com.android.dialer", "com.oplus.dialer", "com.coloros.dialer", "com.oplus.incallui")
-        if (pkg in phone) return false
+        if (pkg in PHONE_APPS) return false
         startActivity(EventAlarmActivity.intent(this))
         return true
     }
@@ -316,11 +319,17 @@ class GuardAccessibilityService : AccessibilityService() {
         var skip: AccessibilityNodeInfo? = null
         var scrollable: AccessibilityNodeInfo? = null
         val userWords = prefs.keywords
+        val texts = ArrayList<String>()
+        var markerAt = -1
         walk(root, 0) { node ->
             val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase().trim()
             val id = node.viewIdResourceName?.lowercase() ?: ""
             if (txt.isNotEmpty()) {
-                if (AD_MARKERS.any { txt == it || txt.startsWith("$it ") || txt.startsWith("$it·") || txt.contains(" · $it") }) ad = true
+                if (texts.size < 200) texts.add(txt)
+                if (AD_MARKERS.any { txt == it || txt.startsWith("$it ") || txt.startsWith("$it·") || txt.contains(" · $it") }) {
+                    ad = true
+                    if (markerAt < 0) markerAt = texts.size - 1
+                }
                 if (SUGGESTIVE_AD.containsMatchIn(txt) || AGGRESSIVE_AD.containsMatchIn(txt) || userWords.any { txt.contains(it) }) suggestive = true
                 if (skip == null && SKIP_PHRASES.any { txt.startsWith(it) }) {
                     @Suppress("DEPRECATION")
@@ -333,6 +342,19 @@ class GuardAccessibilityService : AccessibilityService() {
                 scrollable = AccessibilityNodeInfo.obtain(node)
             }
             true
+        }
+        // Anuncios que el usuario bloqueó con el botón: se saltan siempre.
+        if (ad && !suggestive) {
+            val blocked = prefs.blockedAds
+            if (blocked.isNotEmpty() && texts.any { t -> blocked.any { b -> t == b || (Blocklist.looksLikeDomain(b) && t.contains(b)) } }) suggestive = true
+        }
+        if (ad && !suggestive) showAdButton(adSignatures(texts, markerAt)) else if (!ad) scheduleAdButtonHide()
+        // YouTube: con "Bloquear anuncios" activo, se toca "Saltar" en cualquier anuncio apenas aparece.
+        val isYoutube = root.packageName?.toString()?.contains("youtube") == true
+        if (ad && skip != null && isYoutube && prefs.blockAds && !suggestive) {
+            val now0 = SystemClock.uptimeMillis()
+            if (now0 - lastAction > 1200) { lastAction = now0; skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
+            return
         }
         if (!(ad && suggestive)) return
         val now = SystemClock.uptimeMillis()
@@ -347,6 +369,79 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         if (!done) performGlobalAction(GLOBAL_ACTION_BACK)
         android.widget.Toast.makeText(this, "🌿 Anuncio saltado", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** Lo que identifica al anuncio: su dominio y el nombre del anunciante (texto junto a "Patrocinado"). */
+    private fun adSignatures(texts: List<String>, markerAt: Int): List<String> {
+        val sigs = LinkedHashSet<String>()
+        texts.firstNotNullOfOrNull { Blocklist.domainIn(it) }?.let { sigs.add(it) }
+        fun useful(t: String) = t.length in 3..60 && !t.first().isDigit() &&
+            AD_MARKERS.none { t == it || t.startsWith(it) } && SKIP_PHRASES.none { t.contains(it) } && !t.contains("bloquear este anuncio")
+        if (markerAt >= 0) {
+            val near = listOfNotNull(texts.getOrNull(markerAt - 1), texts.getOrNull(markerAt + 1), texts.getOrNull(markerAt - 2))
+            near.firstOrNull { useful(it) }?.let { sigs.add(it) }
+            // "Anunciante · Patrocinado": el nombre va pegado a la etiqueta.
+            val m = texts[markerAt].split("·").map { it.trim() }.firstOrNull { useful(it) }
+            if (m != null) sigs.add(m)
+        }
+        return sigs.take(3)
+    }
+
+    private var adButton: android.view.View? = null
+    private var adSigs: List<String> = emptyList()
+    private val hideAdButtonTask = Runnable { removeAdButton() }
+
+    private fun scheduleAdButtonHide() {
+        if (adButton == null) return
+        handler.removeCallbacks(hideAdButtonTask)
+        handler.postDelayed(hideAdButtonTask, 4000)
+    }
+
+    private fun showAdButton(sigs: List<String>) {
+        if (sigs.isEmpty()) return
+        adSigs = sigs
+        handler.removeCallbacks(hideAdButtonTask)
+        handler.postDelayed(hideAdButtonTask, 15_000)
+        if (adButton != null) return
+        val d = resources.displayMetrics.density
+        val btn = android.widget.TextView(this).apply {
+            text = "🚫 Bloquear este anuncio"
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 14f
+            setPadding((14 * d).toInt(), (10 * d).toInt(), (14 * d).toInt(), (10 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.parseColor("#E0C62828")); cornerRadius = 24 * d
+            }
+            setOnClickListener {
+                val list = adSigs
+                prefs.blockedAds = prefs.blockedAds + list
+                removeAdButton()
+                if (list.any { Blocklist.looksLikeDomain(it) }) FilterVpnService.reset(this@GuardAccessibilityService)
+                android.widget.Toast.makeText(this@GuardAccessibilityService, "🌿 Anuncio bloqueado: no volverá a aparecer", android.widget.Toast.LENGTH_SHORT).show()
+                lastAction = 0L
+                rootInActiveWindow?.let { checkSocialAds(it) }
+            }
+        }
+        val lp = android.view.WindowManager.LayoutParams(
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            android.graphics.PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.END
+            x = (12 * d).toInt(); y = (90 * d).toInt()
+        }
+        try {
+            getSystemService(android.view.WindowManager::class.java).addView(btn, lp)
+            adButton = btn
+        } catch (_: Exception) {}
+    }
+
+    private fun removeAdButton() {
+        handler.removeCallbacks(hideAdButtonTask)
+        val v = adButton ?: return
+        adButton = null
+        try { getSystemService(android.view.WindowManager::class.java).removeView(v) } catch (_: Exception) {}
     }
 
     private fun clickableSelfOrParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -388,12 +483,60 @@ class GuardAccessibilityService : AccessibilityService() {
         return true
     }
 
+    /** Al empezar el modo investigación: aplicar ya, cerrar apps de entretenimiento y renovar la VPN. */
+    fun onResearchStarted() {
+        allowedCache.clear()
+        refreshScope()
+        syncOwner(force = true)
+        FilterVpnService.reset(this)
+        Thread {
+            try {
+                val am = getSystemService(android.app.ActivityManager::class.java)
+                for (p in SOCIAL_APPS + games) am.killBackgroundProcesses(p)
+            } catch (_: Exception) {}
+        }.start()
+    }
+
+    // ---------- Capa gris encima de la app bloqueada ----------
+
+    private var overlay: android.view.View? = null
+    private var overlayPkg: String? = null
+
+    /** Tapa la app bloqueada con una capa gris que no deja tocar nada (no necesita permisos extra). */
+    private fun showOverlay(reason: String, pkg: String?) {
+        val wm = getSystemService(android.view.WindowManager::class.java)
+        overlayPkg = pkg
+        if (overlay != null) return
+        handler.postDelayed({ hideOverlay(goHome = false) }, 45_000) // seguro: nunca queda pegada
+        val lp = android.view.WindowManager.LayoutParams(
+            android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT,
+            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.OPAQUE,
+        )
+        val view = BlockedView.create(this, reason, pkg?.let { Scope.label(this, it) }) { hideOverlay(goHome = true) }
+        try {
+            wm.addView(view, lp)
+            overlay = view
+        } catch (_: Exception) {
+            showBlocked(reason, pkg)
+        }
+    }
+
+    private fun hideOverlay(goHome: Boolean) {
+        val v = overlay ?: return
+        overlay = null
+        overlayPkg = null
+        try { getSystemService(android.view.WindowManager::class.java).removeView(v) } catch (_: Exception) {}
+        if (goHome) performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+
     private fun block(reason: String, goHome: Boolean, pkg: String? = null) {
         val now = SystemClock.uptimeMillis()
         if (goHome) {
-            // Apps bloqueadas: siempre se actúa, sin esperar, para que no se pueda tocar nada de ellas.
+            // Apps bloqueadas: capa gris al instante (no se puede tocar nada), al inicio y se cierra la app.
+            showOverlay(reason, pkg)
             performGlobalAction(GLOBAL_ACTION_HOME)
-            showBlocked(reason, pkg)
             if (pkg != null) handler.postDelayed({ closeApp(pkg) }, 700)
             lastAction = now
             return
@@ -443,6 +586,11 @@ class GuardAccessibilityService : AccessibilityService() {
             "com.opera.gx", "com.heytap.browser", "com.coloros.browser", "com.android.browser",
             "com.kiwibrowser.browser", "com.vivaldi.browser", "com.duckduckgo.mobile.android",
             "com.UCMobile.intl", "com.mi.globalbrowser",
+        )
+
+        val PHONE_APPS = setOf(
+            "com.android.phone", "com.android.server.telecom", "com.android.incallui", "com.google.android.dialer",
+            "com.android.dialer", "com.oplus.dialer", "com.coloros.dialer", "com.oplus.incallui",
         )
 
         val SOCIAL_APPS = setOf(

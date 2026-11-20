@@ -71,6 +71,47 @@ object Blocklist {
         "steampowered.com", "epicgames.com", "chess.com", "lichess.org",
     )
 
+    /** Servidores de anuncios de apps y juegos. Los anuncios dentro de los videos de YouTube no se pueden bloquear por aquí. */
+    private val adServers = setOf(
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
+        "googletagservices.com", "pagead2.googlesyndication.com", "admob.com", "googleads.g.doubleclick.net",
+        "unityads.unity3d.com", "applovin.com", "applvn.com", "vungle.com", "ironsrc.com", "ironsrc.mobi",
+        "supersonicads.com", "adcolony.com", "chartboost.com", "inmobi.com", "mopub.com", "tapjoy.com",
+        "startappservice.com", "adnxs.com", "criteo.com", "taboola.com", "outbrain.com", "pangle.io",
+        "pangleglobal.com", "mintegral.com", "mintegral.net", "rayjump.com", "bigoad.com", "yandexadexchange.net",
+        "ads.tiktok.com", "ads-api.tiktok.com", "an.facebook.com", "ads.youtube.com",
+    )
+
+    fun isAdServer(host: String): Boolean = matchesAny(host, adServers)
+
+    private val DOMAIN_RE = Regex("^([a-z0-9-]+\\.)+[a-z]{2,}$")
+    fun looksLikeDomain(t: String) = DOMAIN_RE.matches(t)
+
+    /** Saca un dominio de un texto de anuncio ("www.ejemplo.com/oferta" -> "ejemplo.com"). */
+    fun domainIn(text: String): String? {
+        val m = Regex("([a-z0-9-]+\\.)+(com|net|org|co|app|io|me|info|xyz|club|online|site|shop|store|live|vip|top|mx|es|ar|pe|cl|br)\\b").find(text.lowercase()) ?: return null
+        return m.value.removePrefix("www.").removePrefix("m.")
+    }
+
+    fun isUserBlocked(host: String, set: Set<String>) = set.isNotEmpty() && matchesAny(host, set)
+
+    private fun matchesAny(host: String, set: Set<String>): Boolean {
+        var d = host.lowercase().trimEnd('.')
+        while (true) {
+            if (d in set) return true
+            val i = d.indexOf('.')
+            if (i < 0) return false
+            d = d.substring(i + 1)
+        }
+    }
+
+    /** Palabras de entretenimiento: en modo investigación no se pueden buscar ni abrir en el navegador. */
+    val ENTERTAINMENT_WORDS = listOf(
+        "youtube", "instagram", "tiktok", "facebook", "netflix", "twitch", "reddit", "twitter", "snapchat",
+        "free fire", "freefire", "roblox", "minecraft", "fortnite", "juegos gratis", "jugar gratis", "play games",
+        "series online", "peliculas online", "películas online", "ver anime", "memes", "reels", "shorts",
+    )
+
     fun isEntertainment(host: String): Boolean {
         var d = host.lowercase().trimEnd('.')
         while (true) {

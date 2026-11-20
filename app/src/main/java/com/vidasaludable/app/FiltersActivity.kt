@@ -18,6 +18,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.Toast
 import com.vidasaludable.app.Ui.card
 import com.vidasaludable.app.Ui.cardHeader
@@ -239,6 +240,29 @@ class FiltersActivity : Activity() {
             else add(primaryButton("Guardar palabras", filled = false) {
                 prefs.keywords = field.text.toString().split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
                 toast("Palabras guardadas")
+            })
+        }
+
+        // Anuncios bloqueados con el botón "Bloquear este anuncio"
+        step("6", "Anuncios bloqueados", null,
+            "Cuando veas un anuncio en YouTube, Facebook, Instagram o TikTok aparece arriba el botón rojo \"🚫 Bloquear este anuncio\". " +
+                "Ese anunciante se salta siempre y su página se bloquea en todo el teléfono.") {
+            val list = prefs.blockedAds
+            add(label(if (list.isEmpty()) "Aún no has bloqueado anuncios." else "Bloqueados (${list.size}): " + list.sorted().joinToString(", "), 13f, Ui.MUTED))
+            add(Switch(this@FiltersActivity).apply {
+                text = "Saltar todos los anuncios de YouTube y bloquear servidores de publicidad"
+                isChecked = prefs.blockAds
+                setOnCheckedChangeListener { b, on ->
+                    if (!on && locked) { b.isChecked = true; toast("Pausa la protección con tu PIN para apagarlo"); return@setOnCheckedChangeListener }
+                    prefs.blockAds = on
+                    FilterVpnService.reset(this@FiltersActivity)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(10) }
+            })
+            if (list.isNotEmpty() && !locked) add(primaryButton("Vaciar lista", filled = false) {
+                prefs.blockedAds = emptySet(); toast("Lista vaciada"); recreate()
             })
         }
 

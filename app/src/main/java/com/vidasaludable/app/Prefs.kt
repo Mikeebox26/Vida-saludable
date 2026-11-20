@@ -111,6 +111,19 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("commitment_ended", false)
         set(v) = sp.edit().putBoolean("commitment_ended", v).apply()
 
+    /** Bloquear servidores de anuncios en todo el teléfono (apps y juegos). */
+    var blockAds: Boolean
+        get() = sp.getBoolean("block_ads", true)
+        set(v) = sp.edit().putBoolean("block_ads", v).apply()
+
+    /** Anuncios que el usuario bloqueó con el botón (texto del anunciante o su dominio, en minúscula). */
+    var blockedAds: Set<String>
+        get() = HashSet(sp.getStringSet("blocked_ads", emptySet()) ?: emptySet())
+        set(v) = sp.edit().putStringSet("blocked_ads", HashSet(v)).apply()
+
+    /** Dominios de anunciantes bloqueados por el usuario (se bloquean también en la VPN). */
+    val blockedAdDomains: Set<String> get() = blockedAds.filter { Blocklist.looksLikeDomain(it) }.toSet()
+
     /** Protección en pausa con el PIN (o no hay PIN que la proteja). */
     val isPaused: Boolean get() = System.currentTimeMillis() < unlockedUntil
 
