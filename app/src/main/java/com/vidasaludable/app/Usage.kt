@@ -85,6 +85,7 @@ object Usage {
     private val HOME_HINTS = listOf(
         "launcher", "assistantscreen", "quicksearchbox", "recents", "wallpaper", "systemui",
         "com.oplus.uiengine", "com.coloros.smartsidebar", "com.oplus.smartsidebar", "permissioncontroller",
+        "packageinstaller", "appdetail",
     )
     private val MAP_APPS = setOf("com.google.android.apps.maps", "com.waze")
 

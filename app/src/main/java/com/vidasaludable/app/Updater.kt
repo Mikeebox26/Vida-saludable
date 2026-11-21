@@ -112,7 +112,24 @@ class InstallResultReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-                context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                Prefs(context).allowInstallerUntil = System.currentTimeMillis() + 10 * 60 * 1000L
+                // Android 14+ puede impedir abrir la confirmación desde segundo plano:
+                // además se deja una notificación que la abre con un toque.
+                try { context.startActivity(confirm) } catch (_: Exception) {}
+                try {
+                    val nm = context.getSystemService(android.app.NotificationManager::class.java)
+                    nm.createNotificationChannel(android.app.NotificationChannel("avisos", "Avisos", android.app.NotificationManager.IMPORTANCE_HIGH))
+                    val pi = android.app.PendingIntent.getActivity(context, 990, confirm,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+                    nm.notify(990, android.app.Notification.Builder(context, "avisos")
+                        .setSmallIcon(R.drawable.ic_shield)
+                        .setContentTitle("Actualización lista")
+                        .setContentText("Toca aquí para confirmar la instalación")
+                        .setContentIntent(pi)
+                        .setAutoCancel(true)
+                        .build())
+                } catch (_: Exception) {}
             }
             PackageInstaller.STATUS_SUCCESS -> {}
             else -> {
