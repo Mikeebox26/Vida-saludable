@@ -130,6 +130,15 @@ class Prefs(context: Context) {
         get() = sp.getString("alarm_sound_name", null)
         set(v) = sp.edit().putString("alarm_sound_name", v).apply()
 
+    /** Nombre del usuario: la voz de la agenda lo saluda por su nombre. */
+    var userName: String
+        get() = sp.getString("user_name", "") ?: ""
+        set(v) = sp.edit().putString("user_name", v.trim()).apply()
+
+    var askedName: Boolean
+        get() = sp.getBoolean("asked_name", false)
+        set(v) = sp.edit().putBoolean("asked_name", v).apply()
+
     /** Bloquear servidores de anuncios en todo el teléfono (apps y juegos). */
     var blockAds: Boolean
         get() = sp.getBoolean("block_ads", true)
