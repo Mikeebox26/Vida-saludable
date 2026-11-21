@@ -45,6 +45,8 @@ class Prefs(context: Context) {
             .split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
         set(v) = sp.edit().putString("keywords", v.joinToString(",")).apply()
 
+    fun resetKeywords() = sp.edit().remove("keywords").apply()
+
     /** Clave de GitHub de solo lectura para descargar actualizaciones del repositorio privado. */
     var githubToken: String?
         get() = sp.getString("github_token", null)
@@ -67,6 +69,11 @@ class Prefs(context: Context) {
     var researchDay: String
         get() = sp.getString("research_day", "") ?: ""
         set(v) = sp.edit().putString("research_day", v).apply()
+
+    /** Día en que el usuario terminó el modo investigación con su PIN: ese día no vuelve a empezar solo. */
+    var researchEndedDay: String
+        get() = sp.getString("research_ended_day", "") ?: ""
+        set(v) = sp.edit().putString("research_ended_day", v).apply()
 
     /** App que agotó su tiempo y activó el modo investigación. */
     var researchTrigger: String

@@ -220,15 +220,14 @@ class FiltersActivity : Activity() {
             }
         }
 
-        // 5. Palabras prohibidas
+        // 5. Palabras prohibidas (se guardan ocultas: nunca se muestran en pantalla)
         step("5", "Palabras prohibidas", null,
-            "Si una dirección, búsqueda o anuncio de un juego contiene alguna de estas palabras, el guardián lo cierra. Sepáralas con comas.") {
+            "Si una dirección, búsqueda o anuncio contiene alguna de estas palabras, el guardián lo cierra. " +
+                "Por tu tranquilidad, las palabras guardadas no se muestran: solo puedes agregar nuevas.") {
+            add(label("🔒 Tienes ${prefs.keywords.size} palabras guardadas.", 14f, Ui.TEXT, bold = true).apply { setPadding(0, dp(10), 0, 0) })
             val field = EditText(this@FiltersActivity).apply {
-                setText(prefs.keywords.joinToString(", "))
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                minLines = 3
-                gravity = Gravity.TOP
-                isEnabled = !locked
+                hint = "Escribe palabras nuevas, separadas por comas"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                 background = Ui.rounded(Ui.BG, dp(12).toFloat(), "#DCE8DF", dp(1))
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
@@ -236,11 +235,20 @@ class FiltersActivity : Activity() {
                 ).apply { topMargin = dp(12) }
             }
             add(field)
-            if (locked) add(label("Para quitar palabras, pausa la protección con tu PIN.", 13f, Ui.MUTED))
-            else add(primaryButton("Guardar palabras", filled = false) {
-                prefs.keywords = field.text.toString().split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
-                toast("Palabras guardadas")
+            add(primaryButton("Agregar palabras", filled = false) {
+                val nuevas = field.text.toString().split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
+                if (nuevas.isEmpty()) { toast("Escribe al menos una palabra de 3 letras o más"); return@primaryButton }
+                prefs.keywords = (prefs.keywords + nuevas).distinct()
+                field.setText("")
+                toast("Agregadas ${nuevas.size} palabras")
+                recreate()
             })
+            if (!locked) add(primaryButton("Volver a las palabras de fábrica", filled = false) {
+                AlertDialog.Builder(this@FiltersActivity)
+                    .setMessage("Se borrarán las palabras que agregaste y quedarán solo las de fábrica. ¿Seguro?")
+                    .setPositiveButton("Sí") { _, _ -> prefs.resetKeywords(); toast("Listo"); recreate() }
+                    .setNegativeButton("No", null).show()
+            }) else add(label("Para borrar palabras, pausa la protección con tu PIN.", 13f, Ui.MUTED))
         }
 
         // Anuncios bloqueados con el botón "Bloquear este anuncio"
@@ -248,7 +256,7 @@ class FiltersActivity : Activity() {
             "Cuando veas un anuncio en YouTube, Facebook, Instagram o TikTok aparece arriba el botón rojo \"🚫 Bloquear este anuncio\". " +
                 "Ese anunciante se salta siempre y su página se bloquea en todo el teléfono.") {
             val list = prefs.blockedAds
-            add(label(if (list.isEmpty()) "Aún no has bloqueado anuncios." else "Bloqueados (${list.size}): " + list.sorted().joinToString(", "), 13f, Ui.MUTED))
+            add(label(if (list.isEmpty()) "Aún no has bloqueado anuncios." else "🔒 Has bloqueado ${list.size} anuncios (la lista no se muestra).", 13f, Ui.MUTED))
             add(Switch(this@FiltersActivity).apply {
                 text = "Saltar todos los anuncios de YouTube y bloquear servidores de publicidad"
                 isChecked = prefs.blockAds
