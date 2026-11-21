@@ -40,7 +40,7 @@ class GuardAccessibilityService : AccessibilityService() {
             if (!research) allowedCache.clear()
             tickCount++
             // En modo investigación se revisa cada 3 s; los límites, cada 30 s.
-            currentPkg?.let {
+            currentPkg?.takeIf { it != packageName && !isKeyboard(it) }?.let {
                 if (research) checkTime(it, force = true)
                 else if (tickCount % 10 == 0 && prefs.limits.containsKey(it)) checkTime(it, force = true)
             }
@@ -118,6 +118,10 @@ class GuardAccessibilityService : AccessibilityService() {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) currentPkg = pkg
             return
         }
+        // Teclados (también el teclado seguro del PIN): nunca se bloquean ni cambian la app actual.
+        if (isKeyboard(pkg)) return
+        // Mientras Vida Saludable está en pantalla (p. ej. escribiendo el PIN), no se bloquea nada.
+        if (currentPkg == packageName && rootInActiveWindow?.packageName?.toString() == packageName) return
 
         // Durante una actualización iniciada desde la app, la ventana de confirmación de Android nunca se tapa.
         if (updating() && INSTALLER_HINTS.any { pkg.contains(it) }) {
@@ -137,9 +141,10 @@ class GuardAccessibilityService : AccessibilityService() {
             if (checkTime(pkg, force = false)) return
         }
 
-        // Apps de préstamos rápidos ("gota a gota" digital) y de citas: bloqueadas completas.
+        // Fuera del modo investigación no se bloquea ninguna app: solo filtro de adultos, anuncios e incógnito.
+        // Las apps de citas / "chat de amor" cuentan como contenido para adultos; las de préstamos solo en modo investigación.
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (isLoanApp(pkg)) {
+            if (Usage.isResearchMode(prefs) && isLoanApp(pkg)) {
                 block("Las apps de préstamos rápidos están bloqueadas.", goHome = true, pkg = pkg)
                 return
             }
@@ -343,10 +348,7 @@ class GuardAccessibilityService : AccessibilityService() {
         if (Usage.overLimit(this, prefs, pkg)) {
             // Si hoy ya terminaste el modo investigación con tu PIN, no vuelve a empezar solo:
             // solo se cierra la app que ya gastó su tiempo.
-            if (prefs.researchEndedDay == Usage.today()) {
-                block("Ya usaste el tiempo de hoy de ${Scope.label(this, pkg)}.", goHome = true, pkg = pkg)
-                return true
-            }
+            if (prefs.researchEndedDay == Usage.today()) return false
             Usage.startResearchMode(prefs, pkg)
             onResearchStarted()
             block("Se acabó el tiempo de ${Scope.label(this, pkg)} por hoy. Empieza el modo investigación.", goHome = true, pkg = pkg)
@@ -649,6 +651,18 @@ class GuardAccessibilityService : AccessibilityService() {
         return DATING_HINTS.any { p.contains(it) }
     }
 
+    private var keyboardCache: Set<String>? = null
+
+    private fun isKeyboard(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        if (KEYBOARD_HINTS.any { p.contains(it) }) return true
+        val list = keyboardCache ?: try {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .inputMethodList.map { it.packageName }.toSet()
+        } catch (_: Exception) { emptySet() }.also { keyboardCache = it }
+        return pkg in list
+    }
+
     /** Durante una actualización iniciada desde la app, se permite el instalador. */
     private fun updating() = System.currentTimeMillis() < prefs.allowInstallerUntil
 
@@ -774,6 +788,8 @@ class GuardAccessibilityService : AccessibilityService() {
             pkg == "com.google.android.permissioncontroller"
 
     companion object {
+        val KEYBOARD_HINTS = listOf("keyboard", "inputmethod", "baidu.input", "swiftkey", "gboard", "securekb", ".ime")
+
         val INSTALLER_HINTS = listOf("packageinstaller", "installer", "appdetail", "securitypermission", "safecenter")
 
         /** Apps de videos en vertical: se pasa al siguiente deslizando hacia arriba. */
@@ -782,8 +798,7 @@ class GuardAccessibilityService : AccessibilityService() {
         /** Apps de citas y préstamos: siempre bloqueadas. */
         fun alwaysBlocked(pkg: String): Boolean {
             val p = pkg.lowercase()
-            return pkg in DATING_APPS || pkg in LOAN_APPS || pkg in PRIVATE_ONLY_APPS ||
-                DATING_HINTS.any { p.contains(it) } || LOAN_HINTS.any { p.contains(it) }
+            return pkg in DATING_APPS || pkg in PRIVATE_ONLY_APPS || DATING_HINTS.any { p.contains(it) }
         }
 
         @Volatile var running = false

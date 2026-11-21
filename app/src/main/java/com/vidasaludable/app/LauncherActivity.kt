@@ -94,6 +94,18 @@ class LauncherActivity : Activity() {
         }
         root.addView(clock)
         root.addView(dateView)
+        // Barra de búsqueda de Google (abre el navegador en Google).
+        root.addView(TextView(this).apply {
+            text = "🔍  Buscar en Google"
+            textSize = 16f
+            setTextColor(android.graphics.Color.parseColor("#5F6368"))
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+            background = Ui.rounded("#F2FFFFFF", dp(28).toFloat())
+            elevation = dp(3).toFloat()
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(18) }
+            setOnClickListener { openGoogle() }
+        })
         root.addView(nextView)
         root.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -106,16 +118,6 @@ class LauncherActivity : Activity() {
             addView(grid)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         })
-        val dock = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = Ui.rounded("#40FFFFFF", dp(28).toFloat())
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = dp(10) }
-        }
-        dock.addView(barButton("🌿 Vida Saludable") { startActivity(Intent(this, MainActivity::class.java)) })
-        dock.addView(barButton("⚙ Cambiar inicio") { openHomeSettings(this) })
-        root.addView(dock)
         setContentView(root)
     }
 
@@ -170,7 +172,6 @@ class LauncherActivity : Activity() {
         val pm = packageManager
         val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         return pm.queryIntentActivities(main, 0)
-            .filter { it.activityInfo.packageName != packageName }
             .map { App(it.activityInfo.packageName, it.activityInfo.name, it.loadLabel(pm).toString(), it.loadIcon(pm)) }
             .sortedBy { it.label.lowercase() }
     }
@@ -179,7 +180,6 @@ class LauncherActivity : Activity() {
     private fun blockReason(pkg: String): String? = when {
         GuardAccessibilityService.alwaysBlocked(pkg) -> "Esta app está bloqueada siempre."
         Usage.isResearchMode(prefs) && !Usage.allowedDuringResearch(this, prefs, pkg) -> "Modo investigación hasta la medianoche."
-        Usage.hasPermission(this) && Usage.overLimit(this, prefs, pkg) -> "Ya usaste el tiempo de hoy de esta app."
         else -> null
     }
 
@@ -238,6 +238,15 @@ class LauncherActivity : Activity() {
                 .setClassName(app.pkg, app.activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
         } catch (_: Exception) {
             Toast.makeText(this, "No se pudo abrir", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openGoogle() {
+        val web = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/"))
+        val tries = if (Usage.isResearchMode(prefs)) listOf(web)
+        else listOf(Intent(Intent.ACTION_WEB_SEARCH).setPackage("com.google.android.googlequicksearchbox"), web)
+        for (i in tries) {
+            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
         }
     }
 
