@@ -170,6 +170,9 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Limpiar mi algoritmo: aprender de los "No me interesa" que toca el usuario.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg in SOCIAL_APPS) learnFromClick(event)
+
         // Clic en "Nueva pestaña de incógnito" u opciones parecidas.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg !in games && !isSettingsLike(pkg)) {
             val clicked = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
@@ -190,7 +193,7 @@ class GuardAccessibilityService : AccessibilityService() {
             when {
                 isSettingsLike(pkg) -> if ((prefs.isLocked || protectFilter()) && !updating()) checkSettings(pkg, root)
                 pkg in games -> checkGame(root)
-                pkg in SOCIAL_APPS -> checkSocialAds(root)
+                pkg in SOCIAL_APPS -> { checkSocialAds(root); cleanFeed(root) }
                 pkg in browsers || pkg in BROWSERS -> checkBrowser(root)
             }
         } finally {
@@ -221,7 +224,10 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         val u = url
         if (u != null && u.length > 3 && Blocklist.isBlockedUrl(u, prefs.keywords)) {
-            block("Esta página está bloqueada.", goHome = false)
+            // Pantalla completa solo en modo investigación; si no, la búsqueda simplemente no se muestra
+            // y queda Google (con SafeSearch) en la misma pestaña.
+            if (Usage.isResearchMode(prefs)) block("Esta página está bloqueada.", goHome = false)
+            else replaceTab(root.packageName?.toString(), urlNode, "🔒 Esa búsqueda no está disponible")
             return
         }
         if (u != null && Usage.isResearchMode(prefs)) {
@@ -239,11 +245,12 @@ class GuardAccessibilityService : AccessibilityService() {
      * Modo investigación: en vez de cerrar el navegador, la pestaña de entretenimiento
      * se cambia por una página nueva de búsqueda (Google con SafeSearch).
      */
-    private fun replaceTab(pkg: String?, urlNode: AccessibilityNodeInfo?) {
+    private fun replaceTab(pkg: String?, urlNode: AccessibilityNodeInfo?,
+                           message: String = "📚 Modo investigación: esa página no. Te abrí una pestaña nueva.") {
         val now = SystemClock.uptimeMillis()
         if (now - lastTabReplace < 2500) return
         lastTabReplace = now
-        android.widget.Toast.makeText(this, "📚 Modo investigación: esa página no. Te abrí una pestaña nueva.", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
         val target = "https://www.google.com/"
         // 1) Escribir la dirección nueva en la barra del mismo navegador (Android 11+).
         if (urlNode != null && Build.VERSION.SDK_INT >= 30) {
@@ -461,6 +468,110 @@ class GuardAccessibilityService : AccessibilityService() {
             else -> if (!swipeUp()) scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         }
         if (retry) Unit
+    }
+
+    // ---------- Limpiar mi algoritmo ----------
+
+    private var pendingMenuAt = 0L
+    private var lastClean = 0L
+    private val cleanedTexts = HashSet<String>()
+    private var userMenuTitle: String? = null
+    private var userMenuAt = 0L
+
+    /** Busca publicaciones de temas no deseados y toca "Más opciones" → "No me interesa". */
+    private fun cleanFeed(root: AccessibilityNodeInfo) {
+        if (!prefs.cleanAlgorithm) return
+        val now = SystemClock.uptimeMillis()
+        if (now - pendingMenuAt < 2500) { clickNotInterested(root); return }
+        val topics = prefs.cleanTopics
+        if (topics.isEmpty() || now - lastClean < 4000) return
+        var target: AccessibilityNodeInfo? = null
+        var title = ""
+        walk(root, 0) { node ->
+            val t = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase().trim()
+            if (t.length >= 8 && t !in cleanedTexts && topics.any { t.contains(it) }) {
+                @Suppress("DEPRECATION")
+                target = AccessibilityNodeInfo.obtain(node); title = t
+                false
+            } else true
+        }
+        val node = target ?: return
+        // Subir hasta la publicación y buscar su botón de "Más opciones".
+        var item: AccessibilityNodeInfo? = node.parent
+        var menu: AccessibilityNodeInfo? = null
+        var depth = 0
+        while (item != null && depth < 8 && menu == null) {
+            walk(item, 0) { n ->
+                val d = ((n.contentDescription ?: "").toString() + " " + (n.text ?: "")).lowercase()
+                if (MENU_DESC.any { d.contains(it) }) {
+                    @Suppress("DEPRECATION")
+                    menu = AccessibilityNodeInfo.obtain(clickableSelfOrParent(n) ?: n); false
+                } else true
+            }
+            if (item.isScrollable) break
+            item = item.parent
+            depth++
+        }
+        cleanedTexts += title
+        lastClean = now
+        val m = menu ?: return
+        if (m.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            pendingMenuAt = now
+            handler.postDelayed({ rootInActiveWindow?.let { clickNotInterested(it) } }, 600)
+        }
+    }
+
+    private fun clickNotInterested(root: AccessibilityNodeInfo) {
+        var option: AccessibilityNodeInfo? = null
+        walk(root, 0) { n ->
+            val t = ((n.text ?: "").toString() + " " + (n.contentDescription ?: "")).lowercase().trim()
+            if (t.isNotEmpty() && NOT_INTERESTED.any { t.startsWith(it) }) {
+                @Suppress("DEPRECATION")
+                option = AccessibilityNodeInfo.obtain(clickableSelfOrParent(n) ?: n); false
+            } else true
+        }
+        val o = option ?: return
+        pendingMenuAt = 0L
+        if (o.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            android.widget.Toast.makeText(this, "🧹 Limpiando tu algoritmo: \"No me interesa\"", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Cuando el usuario toca "Más opciones" y luego "No me interesa", se aprenden palabras de esa publicación. */
+    private fun learnFromClick(event: AccessibilityEvent) {
+        if (!prefs.cleanAlgorithm) return
+        val now = SystemClock.uptimeMillis()
+        if (now - pendingMenuAt < 3000) return // fue el guardián, no el usuario
+        val clicked = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase().trim()
+        if (MENU_DESC.any { clicked.contains(it) }) {
+            // Guardar el título más largo cerca del botón tocado.
+            var n = event.source
+            var best = ""
+            var depth = 0
+            while (n != null && depth < 6) {
+                walk(n, 0) { c ->
+                    val t = (c.text ?: c.contentDescription ?: "").toString()
+                    if (t.length in 12..200 && t.length > best.length) best = t
+                    true
+                }
+                if (best.isNotEmpty()) break
+                n = n.parent
+                depth++
+            }
+            userMenuTitle = best.lowercase().takeIf { it.isNotEmpty() }
+            userMenuAt = now
+            return
+        }
+        if (NOT_INTERESTED.any { clicked.startsWith(it) } && now - userMenuAt < 20_000) {
+            val title = userMenuTitle ?: return
+            val words = Regex("[\\p{L}]{6,}").findAll(title).map { it.value }
+                .filter { it !in STOP_WORDS }.distinct().take(3).toList()
+            if (words.isNotEmpty()) {
+                prefs.cleanTopics = prefs.cleanTopics + words
+                android.widget.Toast.makeText(this, "🧹 Aprendí: no te interesa \"${words.joinToString(", ")}\"", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            userMenuTitle = null
+        }
     }
 
     /** Desliza hacia arriba (siguiente Short / Reel / TikTok). */
@@ -828,6 +939,14 @@ class GuardAccessibilityService : AccessibilityService() {
             pkg == "com.google.android.permissioncontroller"
 
     companion object {
+        val MENU_DESC = listOf("más opciones", "mas opciones", "more options", "menú de acciones", "menu de acciones",
+            "action menu", "opciones de la publicación", "más acciones", "more actions")
+        val NOT_INTERESTED = listOf("no me interesa", "not interested", "no recomendar el canal", "don't recommend channel",
+            "ocultar publicación", "ocultar publicacion", "hide post", "mostrar menos", "show less", "no me gusta este video")
+        val STOP_WORDS = setOf("cuando", "porque", "siempre", "nuestro", "nuestra", "puedes", "videos", "ustedes", "también",
+            "tambien", "mientras", "después", "despues", "contra", "aunque", "minutos", "segundos", "visualizaciones",
+            "suscriptores", "publicación", "historia", "facebook", "instagram", "youtube", "tiktok")
+
         val KEYBOARD_HINTS = listOf("keyboard", "inputmethod", "baidu.input", "swiftkey", "gboard", "securekb", ".ime")
 
         val INSTALLER_HINTS = listOf("packageinstaller", "installer", "appdetail", "securitypermission", "safecenter")
