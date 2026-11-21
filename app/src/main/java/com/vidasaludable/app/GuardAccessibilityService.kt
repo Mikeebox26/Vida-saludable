@@ -169,7 +169,7 @@ class GuardAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg !in games && !isSettingsLike(pkg)) {
             val clicked = (event.text.joinToString(" ") + " " + (event.contentDescription ?: "")).lowercase()
             if (Commitment.active(prefs) && INCOGNITO_CLICK_PHRASES.any { clicked.contains(it) }) {
-                block("El modo incógnito está bloqueado.", goHome = false)
+                exitIncognito(pkg)
                 return
             }
         }
@@ -211,7 +211,7 @@ class GuardAccessibilityService : AccessibilityService() {
             !incognito
         }
         if (incognito) {
-            block("El modo incógnito está bloqueado.", goHome = false)
+            exitIncognito(root.packageName?.toString())
             return
         }
         val u = url
@@ -257,6 +257,19 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
         openNewTab(pkg, target)
+    }
+
+    private var lastIncognitoExit = 0L
+
+    /** Incógnito: se cierra esa pestaña (Atrás) y queda Google en una pestaña normal, sin sacarte del navegador. */
+    private fun exitIncognito(pkg: String?) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastIncognitoExit < 2000) return
+        lastIncognitoExit = now
+        lastAction = now
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        handler.postDelayed({ openNewTab(pkg, "https://www.google.com/") }, 350)
+        android.widget.Toast.makeText(this, "🔒 El modo incógnito está bloqueado", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun openNewTab(pkg: String?, url: String) {
