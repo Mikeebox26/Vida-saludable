@@ -118,6 +118,7 @@ class NutritionActivity : Activity() {
         content.addView(form)
 
         if (hasProfile()) showAdvice()
+        privacyCard()
 
         content.addView(label(
             "⚠️ Estos consejos son orientación general basada en guías de la OMS, OPS, la Asociación Americana de Diabetes, " +
@@ -125,6 +126,37 @@ class NutritionActivity : Activity() {
                 "enfermedad o tomas medicamentos, consulta antes de cambiar tu alimentación.",
             12f, Ui.MUTED,
         ).apply { setPadding(dp(4), dp(16), dp(4), 0) })
+    }
+
+    private fun privacyCard() {
+        val c = card()
+        c.addView(cardHeader("🔒", "Tu privacidad", null))
+        c.addView(label(
+            "Tus datos de salud se guardan solo en este teléfono: no se suben a internet, no van a la copia de seguridad de Google " +
+                "y ninguna otra app puede leerlos.", 14f, Ui.TEXT).apply { setPadding(0, dp(8), 0, 0) })
+        val home = CheckBox(this).apply {
+            text = "Mostrar consejos y recetas en la pantalla de inicio y con la voz"
+            isChecked = NutritionTips.enabledOnHome(this@NutritionActivity)
+            setOnCheckedChangeListener { _, v -> sp.edit().putBoolean(NutritionTips.KEY_SHOW_HOME, v).apply() }
+        }
+        val discreet = CheckBox(this).apply {
+            text = "Modo discreto: en el inicio y en la voz nunca se nombran tus enfermedades"
+            isChecked = NutritionTips.discreet(this@NutritionActivity)
+            setOnCheckedChangeListener { _, v -> sp.edit().putBoolean(NutritionTips.KEY_DISCREET, v).apply() }
+        }
+        c.addView(home); c.addView(discreet)
+        var armed = false
+        c.addView(primaryButton("Borrar mis datos de alimentación") {
+            if (!armed) {
+                armed = true
+                Toast.makeText(this, "Toca otra vez para borrar todo", Toast.LENGTH_SHORT).show()
+                return@primaryButton
+            }
+            NutritionTips.deleteAll(this)
+            Toast.makeText(this, "Datos borrados", Toast.LENGTH_SHORT).show()
+            render()
+        })
+        content.addView(c)
     }
 
     private fun hasProfile() = sp.getInt("edad", 0) > 0 && sp.getInt("peso", 0) > 0 && sp.getInt("estatura", 0) > 0
