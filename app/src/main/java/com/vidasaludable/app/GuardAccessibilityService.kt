@@ -453,14 +453,14 @@ class GuardAccessibilityService : AccessibilityService() {
         lastAdHandled = now
         val isShorts = isYoutube && texts.any { it == "shorts" || it.startsWith("shorts ") } ||
             ((root.packageName?.toString() ?: "") in FEED_SWIPE_APPS)
-        val done = when {
+        // Nunca se sale de la app ni de los videos: se salta el anuncio o se desliza al siguiente.
+        // En un video normal de YouTube sin "Saltar", el anuncio queda tapado y en silencio hasta que termine.
+        when {
             skip != null -> skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            isShorts -> swipeUp() || (scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true)
-            scrollable != null -> scrollable!!.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            else -> false
+            isYoutube && !isShorts -> scrollable?.takeIf { adRect != null }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            else -> if (!swipeUp()) scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         }
-        // En YouTube nunca se sale: si el anuncio no se puede saltar, queda tapado y en silencio hasta que termine.
-        if (!done && !isYoutube && retry) performGlobalAction(GLOBAL_ACTION_BACK)
+        if (retry) Unit
     }
 
     /** Desliza hacia arriba (siguiente Short / Reel / TikTok). */
