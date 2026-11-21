@@ -29,3 +29,7 @@ Detox digital y dejar porno/adicción al celular: que sea muy difícil saltarse 
 
 ## Regla de trabajo
 Antes de cada tarea nueva, analizar el código de la versión actual (main y última Release) y escribir la causa probable antes de programar.
+
+## Alimentación
+- NutritionActivity: perfil (edad, peso, estatura, sexo, enfermedades propias y familiares) → IMC, agua y consejos. Tarjeta "Tu privacidad": mostrar en inicio/voz, modo discreto (no nombra enfermedades), borrar datos.
+- NutritionTips.kt: consejos y recetas según la hora, el clima y el perfil para el inicio y la voz (10:00, 12:30, 16:00). Solo local, allowBackup=false.
