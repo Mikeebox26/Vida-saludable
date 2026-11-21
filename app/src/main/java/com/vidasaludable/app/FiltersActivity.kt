@@ -262,11 +262,12 @@ class FiltersActivity : Activity() {
         // Anuncios bloqueados con el botón "Bloquear este anuncio"
         step("6", "Anuncios bloqueados", null,
             "Cuando veas un anuncio en YouTube, Facebook, Instagram o TikTok aparece arriba un botón rojo 🚫. " +
-                "Ese anunciante se salta siempre y su página se bloquea en todo el teléfono.") {
+                "Ese anuncio se tapa siempre solo en su recuadro (imagen o video), se le dice a la app \"No me interesa\" " +
+                "y su página se bloquea en todo el teléfono.") {
             val list = prefs.blockedAds
             add(label(if (list.isEmpty()) "Aún no has bloqueado anuncios." else "🔒 Has bloqueado ${list.size} anuncios (la lista no se muestra).", 13f, Ui.MUTED))
             add(Switch(this@FiltersActivity).apply {
-                text = "Tapar al instante todos los anuncios (YouTube, Facebook, Instagram, TikTok)"
+                text = "Tapar también los anuncios que no he bloqueado (YouTube, Facebook, Instagram, TikTok)"
                 isChecked = prefs.coverAllAds
                 setOnCheckedChangeListener { b, on ->
                     if (!on && locked) { b.isChecked = true; toast("Pausa la protección con tu PIN para apagarlo"); return@setOnCheckedChangeListener }
