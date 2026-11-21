@@ -151,10 +151,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("asked_name", false)
         set(v) = sp.edit().putBoolean("asked_name", v).apply()
 
-    /** Tapar al instante cualquier anuncio en YouTube, Facebook, Instagram y TikTok (no solo los bloqueados). */
+    /** Tapar al instante cualquier anuncio (no solo los bloqueados). Apagado: solo se tapan los que el usuario bloqueó. */
     var coverAllAds: Boolean
-        get() = sp.getBoolean("cover_all_ads", true)
-        set(v) = sp.edit().putBoolean("cover_all_ads", v).apply()
+        get() = sp.getBoolean("cover_all_ads_v2", false)
+        set(v) = sp.edit().putBoolean("cover_all_ads_v2", v).apply()
 
     /** Limpiar mi algoritmo: tocar "No me interesa" en publicaciones de estos temas, en todas las redes. */
     var cleanAlgorithm: Boolean

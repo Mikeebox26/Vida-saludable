@@ -401,81 +401,142 @@ class GuardAccessibilityService : AccessibilityService() {
 
     private var lastAdHandled = 0L
 
+    /** Un anuncio en pantalla: su recuadro y los textos que hay dentro de él. */
+    private class AdBox(val rect: android.graphics.Rect, val marker: String) {
+        val texts = ArrayList<String>()
+    }
+
     /**
-     * YouTube, Facebook, Instagram, TikTok: si en pantalla hay un anuncio ("Patrocinado", "Publicidad"…)
-     * con texto sugestivo (chat de amor, chicas solteras, citas…), lo salta. Primero intenta el botón
-     * "Saltar"; si no hay, pasa al siguiente contenido; si el anuncio sigue ahí, sale de la pantalla.
+     * YouTube, Facebook, Instagram, TikTok: busca cada anuncio en pantalla ("Patrocinado", "Anuncio"…) y su
+     * recuadro. Solo los anuncios que el usuario ya bloqueó (o con texto sexual/préstamos) se tapan, y se tapa
+     * exactamente su recuadro (imagen o video), nunca toda la pantalla. Además se toca "No me interesa".
      */
     private fun checkSocialAds(root: AccessibilityNodeInfo) {
-        var ad = false
-        var suggestive = false
+        var anyAd = false
         var skip: AccessibilityNodeInfo? = null
         var scrollable: AccessibilityNodeInfo? = null
         val userWords = prefs.keywords
-        val texts = ArrayList<String>()
-        var markerAt = -1
-        var adRect: android.graphics.Rect? = null
+        val boxes = ArrayList<AdBox>()
+        val nodeTexts = ArrayList<Pair<android.graphics.Rect, String>>()
+        val menus = ArrayList<Pair<android.graphics.Rect, AccessibilityNodeInfo>>()
+        val allTexts = ArrayList<String>()
         walk(root, 0) { node ->
             val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase().trim()
             val id = node.viewIdResourceName?.lowercase() ?: ""
             if (txt.isNotEmpty()) {
-                if (texts.size < 200) texts.add(txt)
+                val r = android.graphics.Rect(); node.getBoundsInScreen(r)
+                if (nodeTexts.size < 300) nodeTexts.add(r to txt)
+                if (allTexts.size < 200) allTexts.add(txt)
                 if (AD_MARKERS.any { txt == it || txt.startsWith("$it ") || txt.startsWith("$it·") || txt.contains(" · $it") }) {
-                    ad = true
-                    if (markerAt < 0) { markerAt = texts.size - 1; adRect = adRegion(node) }
+                    anyAd = true
+                    val region = adRegion(node)
+                    if (boxes.size < 6 && boxes.none { android.graphics.Rect.intersects(it.rect, region) }) boxes.add(AdBox(region, txt))
                 }
-                if (SUGGESTIVE_AD.containsMatchIn(txt) || AGGRESSIVE_AD.containsMatchIn(txt) || userWords.any { txt.contains(it) }) suggestive = true
                 if (skip == null && SKIP_PHRASES.any { txt.startsWith(it) }) {
                     @Suppress("DEPRECATION")
                     skip = AccessibilityNodeInfo.obtain(clickableSelfOrParent(node) ?: node)
                 }
+                if (menus.size < 30 && MENU_DESC.any { txt.contains(it) }) {
+                    @Suppress("DEPRECATION")
+                    menus.add(r to AccessibilityNodeInfo.obtain(clickableSelfOrParent(node) ?: node))
+                }
             }
-            if (id.contains("skip_ad") || id.contains("ad_badge") || id.contains("ad_text")) ad = true
+            if (id.contains("skip_ad") || id.contains("ad_badge") || id.contains("ad_text")) anyAd = true
             if (scrollable == null && node.isScrollable) {
                 @Suppress("DEPRECATION")
                 scrollable = AccessibilityNodeInfo.obtain(node)
             }
             true
         }
-        // Anuncios que el usuario bloqueó con el botón: se saltan siempre.
-        var known = false
-        if (ad) {
-            val blocked = prefs.blockedAds
-            known = blocked.isNotEmpty() && texts.any { t -> blocked.any { b -> t == b || (Blocklist.looksLikeDomain(b) && t.contains(b)) } }
-            if (known) suggestive = true
-        }
-        // El botón 🚫 sale en cualquier anuncio aún no guardado (también encima de la capa que lo tapa).
-        if (ad && !known) showAdButton(adSignatures(texts, markerAt)) else if (!ad) scheduleAdButtonHide()
-        // "Tapar todos los anuncios": cualquier anuncio se tapa al instante, sin esperar al botón.
-        if (ad && prefs.coverAllAds) suggestive = true
-        // YouTube: con "Bloquear anuncios" activo, se toca "Saltar" en cualquier anuncio apenas aparece.
+        // Textos de cada anuncio: solo los que quedan dentro de su recuadro (no los de otras publicaciones).
+        for (b in boxes) for ((r, t) in nodeTexts) if (b.rect.contains(r.centerX(), r.centerY()) && b.texts.size < 60) b.texts.add(t)
+
+        val blocked = prefs.blockedAds
+        fun isKnown(b: AdBox) = blocked.isNotEmpty() && b.texts.any { t -> blocked.any { x -> t == x || (Blocklist.looksLikeDomain(x) && t.contains(x)) } }
+        fun isBad(b: AdBox) = b.texts.any { t -> SUGGESTIVE_AD.containsMatchIn(t) || AGGRESSIVE_AD.containsMatchIn(t) || userWords.any { t.contains(it) } }
+        val targets = boxes.filter { isKnown(it) || isBad(it) || prefs.coverAllAds }
+
+        // El botón 🚫 sale en el primer anuncio aún no guardado.
+        val unknown = boxes.firstOrNull { !isKnown(it) }
+        if (unknown != null) showAdButton(adSignatures(unknown)) else if (boxes.isEmpty()) scheduleAdButtonHide()
+
         val isYoutube = root.packageName?.toString()?.contains("youtube") == true
-        if (ad && skip != null && isYoutube && prefs.blockAds && !suggestive) {
+        // YouTube: con "Bloquear anuncios" activo, se toca "Saltar" en cualquier anuncio apenas aparece.
+        if (anyAd && skip != null && isYoutube && prefs.blockAds && targets.isEmpty()) {
             val now0 = SystemClock.uptimeMillis()
             if (now0 - lastAction > 1200) { lastAction = now0; skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
             return
         }
-        if (!(ad && suggestive)) {
-            if (!ad && adCover != null) scheduleCoverHide()
+        if (targets.isEmpty()) {
+            if (adCover != null) scheduleCoverHide()
             return
         }
-        // Anuncio bloqueado: se tapa al instante (sin imagen ni sonido) y se pasa al siguiente video.
-        showAdCover(adRect)
+        // Se tapa el anuncio más visible, solo en su recuadro.
+        val target = targets.maxByOrNull { it.rect.width().toLong() * it.rect.height() }!!
+        showAdCover(target.rect)
+
+        // Anuncio ya bloqueado: decirle a la app "No me interesa" para que no lo vuelva a mostrar.
+        if (isKnown(target)) hideAdInApp(target, menus)
         val now = SystemClock.uptimeMillis()
         if (now - lastAction < 600) return
         lastAction = now
-        val retry = now - lastAdHandled < 4000
         lastAdHandled = now
-        val isShorts = isYoutube && texts.any { it == "shorts" || it.startsWith("shorts ") } ||
+        val isShorts = isYoutube && allTexts.any { it == "shorts" || it.startsWith("shorts ") } ||
             ((root.packageName?.toString() ?: "") in FEED_SWIPE_APPS)
-        // Nunca se sale de la app ni de los videos: se salta el anuncio o se desliza al siguiente.
-        // En un video normal de YouTube sin "Saltar", el anuncio queda tapado y en silencio hasta que termine.
+        val screenH = resources.displayMetrics.heightPixels
+        // Nunca se sale de la app: se toca "Saltar"; en Shorts/Reels/TikTok (anuncio a pantalla completa) se desliza.
+        // En el feed el anuncio queda tapado en su recuadro y se puede seguir bajando.
         when {
             skip != null -> skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            isYoutube && !isShorts -> Unit
-            else -> if (!swipeUp()) scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            isShorts && target.rect.height() > screenH * 0.5 -> if (!swipeUp()) scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            else -> Unit
         }
-        if (retry) Unit
+    }
+
+    // ---------- "No me interesa" en anuncios bloqueados ----------
+
+    private var hideAdStep = 0
+    private var hideAdAt = 0L
+    private val hiddenAdAt = HashMap<String, Long>()
+
+    /** Toca "Más opciones" del anuncio y luego "No me interesa" / "Ocultar anuncio" / "Dejar de ver este anuncio". */
+    private fun hideAdInApp(box: AdBox, menus: List<Pair<android.graphics.Rect, AccessibilityNodeInfo>>) {
+        val now = SystemClock.uptimeMillis()
+        if (hideAdStep != 0 && now - hideAdAt < 4000) return
+        val key = box.texts.take(3).joinToString("|")
+        if (now - (hiddenAdAt[key] ?: 0L) < 60_000) return
+        val menu = menus.firstOrNull { (r, _) -> box.rect.contains(r.centerX(), r.centerY()) }?.second ?: return
+        hiddenAdAt[key] = now
+        if (hiddenAdAt.size > 50) hiddenAdAt.clear()
+        if (!menu.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+        hideAdStep = 1; hideAdAt = now
+        handler.postDelayed({ clickAdOption() }, 650)
+    }
+
+    private fun clickAdOption() {
+        val root = rootInActiveWindow ?: run { hideAdStep = 0; return }
+        val wanted = if (hideAdStep == 1) AD_HIDE_OPTIONS else AD_HIDE_REASONS
+        var option: AccessibilityNodeInfo? = null
+        walk(root, 0) { n ->
+            val t = ((n.text ?: "").toString() + " " + (n.contentDescription ?: "")).lowercase().trim()
+            if (t.isNotEmpty() && t.length < 60 && wanted.any { t.startsWith(it) }) {
+                @Suppress("DEPRECATION")
+                option = AccessibilityNodeInfo.obtain(clickableSelfOrParent(n) ?: n); false
+            } else true
+        }
+        val o = option
+        if (o == null) {
+            // El menú abierto no tiene opción para ocultar: se cierra.
+            if (hideAdStep == 1) performGlobalAction(GLOBAL_ACTION_BACK)
+            hideAdStep = 0; return
+        }
+        o.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (hideAdStep == 1) {
+            android.widget.Toast.makeText(this, "🌿 Anuncio bloqueado: le dije a la app \"No me interesa\"", android.widget.Toast.LENGTH_SHORT).show()
+            // Algunas apps preguntan el motivo después: se elige "No es relevante".
+            hideAdStep = 2; hideAdAt = SystemClock.uptimeMillis()
+            handler.postDelayed({ clickAdOption() }, 700)
+        } else hideAdStep = 0
     }
 
     // ---------- Limpiar mi algoritmo ----------
@@ -617,11 +678,12 @@ class GuardAccessibilityService : AccessibilityService() {
      * Zona del anuncio: se sube desde la etiqueta "Patrocinado"/"Anuncio" hasta el recuadro del anuncio
      * (el elemento de la lista o el reproductor), sin pasar de la mitad de la pantalla.
      */
-    private fun adRegion(marker: AccessibilityNodeInfo): android.graphics.Rect? {
+    private fun adRegion(marker: AccessibilityNodeInfo): android.graphics.Rect {
         val screenH = resources.displayMetrics.heightPixels
         val screenW = resources.displayMetrics.widthPixels
-        var best = android.graphics.Rect()
-        marker.getBoundsInScreen(best)
+        val markerRect = android.graphics.Rect()
+        marker.getBoundsInScreen(markerRect)
+        var best = android.graphics.Rect(markerRect)
         var n: AccessibilityNodeInfo? = marker.parent
         var depth = 0
         while (depth < 12) {
@@ -635,7 +697,12 @@ class GuardAccessibilityService : AccessibilityService() {
             n = cur.parent
             depth++
         }
-        if (best.height() < screenH * 0.08) return null // no se encontró el recuadro: tapar todo
+        // No se encontró el recuadro: se tapa una franja alrededor de la etiqueta (donde va la imagen),
+        // nunca toda la pantalla.
+        if (best.height() < screenH * 0.08) {
+            val top = (markerRect.top - screenH * 0.06).toInt().coerceAtLeast(0)
+            best = android.graphics.Rect(0, top, screenW, (top + screenH * 0.42).toInt().coerceAtMost(screenH))
+        }
         return best
     }
 
@@ -713,18 +780,22 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     /** Lo que identifica al anuncio: su dominio y el nombre del anunciante (texto junto a "Patrocinado"). */
-    private fun adSignatures(texts: List<String>, markerAt: Int): List<String> {
+    private fun adSignatures(box: AdBox): List<String> {
+        val texts = box.texts
         val sigs = LinkedHashSet<String>()
         texts.firstNotNullOfOrNull { Blocklist.domainIn(it) }?.let { sigs.add(it) }
         fun useful(t: String) = t.length in 3..60 && !t.first().isDigit() &&
-            AD_MARKERS.none { t == it || t.startsWith(it) } && SKIP_PHRASES.none { t.contains(it) } && !t.contains("bloquear este anuncio")
+            AD_MARKERS.none { t == it || t.startsWith(it) } && SKIP_PHRASES.none { t.contains(it) } &&
+            MENU_DESC.none { t.contains(it) } && !t.contains("bloquear este anuncio")
+        val markerAt = texts.indexOf(box.marker)
         if (markerAt >= 0) {
             val near = listOfNotNull(texts.getOrNull(markerAt - 1), texts.getOrNull(markerAt + 1), texts.getOrNull(markerAt - 2))
             near.firstOrNull { useful(it) }?.let { sigs.add(it) }
             // "Anunciante · Patrocinado": el nombre va pegado a la etiqueta.
-            val m = texts[markerAt].split("·").map { it.trim() }.firstOrNull { useful(it) }
+            val m = box.marker.split("·").map { it.trim() }.firstOrNull { useful(it) }
             if (m != null) sigs.add(m)
         }
+        if (sigs.isEmpty()) texts.firstOrNull { useful(it) }?.let { sigs.add(it) }
         return sigs.take(3)
     }
 
@@ -949,6 +1020,13 @@ class GuardAccessibilityService : AccessibilityService() {
     companion object {
         val MENU_DESC = listOf("más opciones", "mas opciones", "more options", "menú de acciones", "menu de acciones",
             "action menu", "opciones de la publicación", "más acciones", "more actions")
+        /** Opciones del menú de un anuncio para no volver a verlo. */
+        val AD_HIDE_OPTIONS = listOf("no me interesa", "not interested", "dejar de ver este anuncio", "detener anuncio",
+            "stop seeing this ad", "ocultar anuncio", "hide ad", "bloquear anuncio", "block ad", "no ver este anuncio",
+            "ocultar este anuncio", "no relevante", "no es relevante")
+        /** Motivo que algunas apps piden después de ocultar el anuncio. */
+        val AD_HIDE_REASONS = listOf("no es relevante", "no relevante", "irrelevante", "irrelevant", "not relevant",
+            "repetitivo", "repetitive", "lo veo demasiado", "seen it too many times", "no me interesa", "not interested")
         val NOT_INTERESTED = listOf("no me interesa", "not interested", "no recomendar el canal", "don't recommend channel",
             "ocultar publicación", "ocultar publicacion", "hide post", "mostrar menos", "show less", "no me gusta este video")
         val STOP_WORDS = setOf("cuando", "porque", "siempre", "nuestro", "nuestra", "puedes", "videos", "ustedes", "también",
