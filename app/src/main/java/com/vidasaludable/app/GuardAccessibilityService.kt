@@ -119,6 +119,12 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Durante una actualización iniciada desde la app, la ventana de confirmación de Android nunca se tapa.
+        if (updating() && INSTALLER_HINTS.any { pkg.contains(it) }) {
+            if (overlay != null) hideOverlay(goHome = false)
+            return
+        }
+
         // Llamada entrante con la capa gris puesta: quitarla para poder contestar.
         if (overlay != null && pkg in PHONE_APPS) hideOverlay(goHome = false)
 
@@ -755,6 +761,8 @@ class GuardAccessibilityService : AccessibilityService() {
             pkg == "com.google.android.permissioncontroller"
 
     companion object {
+        val INSTALLER_HINTS = listOf("packageinstaller", "installer", "appdetail", "securitypermission", "safecenter")
+
         /** Apps de videos en vertical: se pasa al siguiente deslizando hacia arriba. */
         val FEED_SWIPE_APPS = setOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill", "com.ss.android.ugc.aweme")
 
