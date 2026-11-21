@@ -664,7 +664,7 @@ class GuardAccessibilityService : AccessibilityService() {
         Thread {
             try {
                 val am = getSystemService(android.app.ActivityManager::class.java)
-                for (p in SOCIAL_APPS + games) am.killBackgroundProcesses(p)
+                for (p in SOCIAL_APPS + games + setOf("com.whatsapp", "com.whatsapp.w4b")) am.killBackgroundProcesses(p)
             } catch (_: Exception) {}
         }.start()
     }
@@ -686,9 +686,15 @@ class GuardAccessibilityService : AccessibilityService() {
             android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             android.graphics.PixelFormat.OPAQUE,
         )
-        val view = BlockedView.create(this, reason, pkg?.let { Scope.label(this, it) }) { hideOverlay(goHome = true) }
-        // La frase se ve 3 segundos y la capa se quita sola (la app ya quedó cerrada detrás).
-        handler.postDelayed({ if (overlay === view) hideOverlay(goHome = true) }, BlockedView.SHOW_MS)
+        val onBrowser: (() -> Unit)? = if (Usage.isResearchMode(prefs)) ({
+            hideOverlay(goHome = false)
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) { performGlobalAction(GLOBAL_ACTION_HOME) }
+        }) else null
+        // Bloqueado 3 segundos con la frase; después salen "Volver al inicio" y "Abrir el navegador".
+        val view = BlockedView.create(this, reason, pkg?.let { Scope.label(this, it) }, onBrowser) { hideOverlay(goHome = true) }
         try {
             wm.addView(view, lp)
             overlay = view

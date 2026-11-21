@@ -15,10 +15,10 @@ import android.widget.TextView
 /** Vista gris con candado y frases de éxito que cambian. La usan la capa del guardián y la pantalla de bloqueo. */
 object BlockedView {
 
-    /** La frase se queda en pantalla este tiempo antes de quitarse sola. */
+    /** La pantalla queda bloqueada este tiempo antes de mostrar los botones. */
     const val SHOW_MS = 3_000L
 
-    fun create(context: Context, reason: String, app: String?, onHome: () -> Unit): View {
+    fun create(context: Context, reason: String, app: String?, onBrowser: (() -> Unit)? = null, onHome: () -> Unit): View {
         val d = context.resources.displayMetrics.density
         val pad = (28 * d).toInt()
         val layout = LinearLayout(context).apply {
@@ -55,12 +55,40 @@ object BlockedView {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, pad)
         })
-        layout.addView(Button(context).apply {
+        val wait = TextView(context).apply {
+            textSize = 14f
+            setTextColor(Color.parseColor("#BDBDBD"))
+            gravity = Gravity.CENTER
+        }
+        layout.addView(wait)
+        val buttons = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            visibility = View.INVISIBLE
+        }
+        buttons.addView(Button(context).apply {
             text = "Volver al inicio"
             isAllCaps = false
             setOnClickListener { onHome() }
         })
+        if (onBrowser != null) buttons.addView(Button(context).apply {
+            text = "🔎 Abrir el navegador"
+            isAllCaps = false
+            setOnClickListener { onBrowser() }
+        })
+        layout.addView(buttons)
         val handler = Handler(Looper.getMainLooper())
+        // Bloqueado 3 segundos: luego aparecen los botones.
+        val start = System.currentTimeMillis()
+        val countdown = object : Runnable {
+            override fun run() {
+                val left = SHOW_MS - (System.currentTimeMillis() - start)
+                if (left <= 0) { wait.visibility = View.GONE; buttons.visibility = View.VISIBLE; return }
+                wait.text = "Espera ${(left + 999) / 1000} s…"
+                handler.postDelayed(this, 250)
+            }
+        }
+        countdown.run()
         var i = BlockedActivity.QUOTES.indices.random()
         val rotate = object : Runnable {
             override fun run() {
