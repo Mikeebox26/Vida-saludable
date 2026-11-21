@@ -51,6 +51,7 @@ class MainActivity : Activity() {
         super.onResume()
         Thread { try { Commitment.check(this) } catch (_: Exception) {} }.start()
         render()
+        if (!prefs.askedName) askName()
     }
 
     private fun render() {
@@ -63,7 +64,7 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(24), dp(20), dp(22))
         }
         head.addView(label("🌿  Vida Saludable", 26f, "#FFFFFF", bold = true))
-        head.addView(label("Tu tiempo y tu mente, de vuelta en tus manos.", 15f, "#E0F2F1").apply {
+        head.addView(label((if (prefs.userName.isNotBlank()) "Hola, ${prefs.userName}. " else "") + "Tu tiempo y tu mente, de vuelta en tus manos.", 15f, "#E0F2F1").apply {
             setPadding(0, dp(6), 0, 0)
         })
         content.addView(head)
@@ -190,6 +191,7 @@ class MainActivity : Activity() {
                 val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                 events.forEach { c.addView(label("• ${fmt.format(Date(it.begin))}  ${it.title}", 14f, Ui.MUTED)) }
                 c.addView(primaryButton("📋 Ver mi rutina de hoy") { showToday() })
+                c.addView(primaryButton(if (prefs.userName.isBlank()) "👋 Poner mi nombre" else "👋 Nombre: ${prefs.userName} (cambiar)", filled = false) { askName() })
                 c.addView(primaryButton("➕ Programar un evento", filled = false) { startActivity(Intent(this, NewEventActivity::class.java)) })
                 c.addView(android.widget.Switch(this).apply {
                     text = "Sonar cuando llega el recordatorio del calendario (no solo a la hora del evento)"
@@ -214,6 +216,22 @@ class MainActivity : Activity() {
             }
         }
         content.addView(c)
+    }
+
+    /** Pide el nombre del usuario (al abrir la app por primera vez o al tocar "Cambiar nombre"). */
+    private fun askName() {
+        prefs.askedName = true
+        val input = EditText(this).apply {
+            hint = "Tu nombre"
+            setText(prefs.userName)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        AlertDialog.Builder(this).setTitle("👋 ¿Cómo te llamas?")
+            .setMessage("La voz de tu agenda te saludará por tu nombre antes de decirte qué toca hacer.")
+            .setView(input)
+            .setPositiveButton("Guardar") { _, _ -> prefs.userName = input.text.toString(); render() }
+            .setNegativeButton("Ahora no", null)
+            .show()
     }
 
     /** Rutina de hoy, sin alarma: lista de eventos; al tocar uno se abre en el calendario. */

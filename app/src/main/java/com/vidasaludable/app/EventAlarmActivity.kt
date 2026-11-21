@@ -62,7 +62,7 @@ class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(28), dp(48), dp(28), dp(48))
         }
         box.addView(label(emojiFor("$title $description"), 72f, "#FFFFFF").apply { gravity = Gravity.CENTER })
-        box.addView(label("Es hora de", 18f, "#E0F2F1").apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0) })
+        box.addView(label(if (prefs.userName.isNotBlank()) "${prefs.userName}, es hora de" else "Es hora de", 18f, "#E0F2F1").apply { gravity = Gravity.CENTER; setPadding(0, dp(16), 0, 0) })
         box.addView(label(title, 32f, "#FFFFFF", bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(12)) })
         if (begin > 0) box.addView(label(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(begin)) +
             if (location.isNotBlank()) " · $location" else "", 16f, "#E0F2F1").apply { gravity = Gravity.CENTER })
@@ -111,7 +111,9 @@ class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
         if (t.setLanguage(es) < TextToSpeech.LANG_AVAILABLE) t.setLanguage(Locale("es"))
         val speak = object : Runnable {
             override fun run() {
-                val text = "Es hora de: $title. " + description.take(300)
+                val name = prefs.userName
+                val hello = if (name.isNotBlank()) "$name. $name. Hola, ¿cómo estás? " else ""
+                val text = hello + "Es hora de: $title. " + description.take(300)
                 t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "evento")
                 handler.postDelayed(this, 60_000)
             }
