@@ -457,7 +457,7 @@ class GuardAccessibilityService : AccessibilityService() {
         // En un video normal de YouTube sin "Saltar", el anuncio queda tapado y en silencio hasta que termine.
         when {
             skip != null -> skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            isYoutube && !isShorts -> scrollable?.takeIf { adRect != null }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            isYoutube && !isShorts -> Unit
             else -> if (!swipeUp()) scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         }
         if (retry) Unit
