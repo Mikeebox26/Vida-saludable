@@ -137,9 +137,10 @@ class GuardAccessibilityService : AccessibilityService() {
             if (checkTime(pkg, force = false)) return
         }
 
-        // Apps de préstamos rápidos ("gota a gota" digital) y de citas: bloqueadas completas.
+        // Fuera del modo investigación no se bloquea ninguna app: solo filtro de adultos, anuncios e incógnito.
+        // Las apps de citas / "chat de amor" cuentan como contenido para adultos; las de préstamos solo en modo investigación.
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (isLoanApp(pkg)) {
+            if (Usage.isResearchMode(prefs) && isLoanApp(pkg)) {
                 block("Las apps de préstamos rápidos están bloqueadas.", goHome = true, pkg = pkg)
                 return
             }
@@ -343,10 +344,7 @@ class GuardAccessibilityService : AccessibilityService() {
         if (Usage.overLimit(this, prefs, pkg)) {
             // Si hoy ya terminaste el modo investigación con tu PIN, no vuelve a empezar solo:
             // solo se cierra la app que ya gastó su tiempo.
-            if (prefs.researchEndedDay == Usage.today()) {
-                block("Ya usaste el tiempo de hoy de ${Scope.label(this, pkg)}.", goHome = true, pkg = pkg)
-                return true
-            }
+            if (prefs.researchEndedDay == Usage.today()) return false
             Usage.startResearchMode(prefs, pkg)
             onResearchStarted()
             block("Se acabó el tiempo de ${Scope.label(this, pkg)} por hoy. Empieza el modo investigación.", goHome = true, pkg = pkg)
@@ -782,8 +780,7 @@ class GuardAccessibilityService : AccessibilityService() {
         /** Apps de citas y préstamos: siempre bloqueadas. */
         fun alwaysBlocked(pkg: String): Boolean {
             val p = pkg.lowercase()
-            return pkg in DATING_APPS || pkg in LOAN_APPS || pkg in PRIVATE_ONLY_APPS ||
-                DATING_HINTS.any { p.contains(it) } || LOAN_HINTS.any { p.contains(it) }
+            return pkg in DATING_APPS || pkg in PRIVATE_ONLY_APPS || DATING_HINTS.any { p.contains(it) }
         }
 
         @Volatile var running = false
