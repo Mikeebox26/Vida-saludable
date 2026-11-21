@@ -146,6 +146,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("asked_name", false)
         set(v) = sp.edit().putBoolean("asked_name", v).apply()
 
+    /** Tapar al instante cualquier anuncio en YouTube, Facebook, Instagram y TikTok (no solo los bloqueados). */
+    var coverAllAds: Boolean
+        get() = sp.getBoolean("cover_all_ads", true)
+        set(v) = sp.edit().putBoolean("cover_all_ads", v).apply()
+
     /** Bloquear servidores de anuncios en todo el teléfono (apps y juegos). */
     var blockAds: Boolean
         get() = sp.getBoolean("block_ads", true)
