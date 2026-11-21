@@ -318,16 +318,24 @@ class GuardAccessibilityService : AccessibilityService() {
             }
             return
         }
+        // Elegir Vida Saludable como pantalla de inicio es parte de configurarla: nunca se bloquea.
+        if (System.currentTimeMillis() < prefs.homeSetupUntil) return
         var touchesUs = false
         var dangerous = false
         var vpn = false
+        var homeScreen = false
+        var removal = false
         walk(root, 0) { node ->
             val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase()
             if (txt.contains("vida saludable")) touchesUs = true
             if (SETTINGS_DANGER_PHRASES.any { txt.contains(it) }) dangerous = true
             if (txt.contains("vpn") || txt.contains("dns privado") || txt.contains("private dns")) vpn = true
+            if (HOME_SETUP_PHRASES.any { txt.contains(it) }) homeScreen = true
+            if (REMOVAL_PHRASES.any { txt.contains(it) }) removal = true
             true
         }
+        // Pantalla "App de inicio" / "Pantalla de inicio predeterminada": permitida si no trae desinstalar ni forzar detención.
+        if (homeScreen && !removal && !dangerous && !vpn) return
         val hit = if (prefs.isLocked) touchesUs || dangerous else (touchesUs && vpn) || (vpn && dangerous)
         if (hit) {
             block("La protección está bloqueada. Para cambiarla, abre Vida Saludable y usa tu PIN.", goHome = true)
@@ -1073,6 +1081,17 @@ class GuardAccessibilityService : AccessibilityService() {
             "hot singles", "solteras cerca", "chicas solteras", "mujeres solteras", "citas calientes",
             "chicas calientes", "sexy", "desnud", "nude", "18+", "xxx", "porn", "onlyfans", "hentai",
             "milf", "nsfw", "camgirl", "webcam girls", "adult dating", "citas para adultos",
+        )
+
+        // Pantallas para elegir la app de inicio (Android y ColorOS).
+        val HOME_SETUP_PHRASES = listOf(
+            "app de inicio", "aplicación de inicio", "aplicacion de inicio", "pantalla de inicio predeterminada",
+            "inicio predeterminad", "iniciador predeterminado", "launcher predeterminado", "home app", "default home",
+            "default launcher", "inicio vida saludable",
+        )
+        val REMOVAL_PHRASES = listOf(
+            "desinstalar", "uninstall", "forzar", "force stop", "detener", "borrar datos", "clear data",
+            "borrar almacenamiento", "clear storage", "desactivar", "disable",
         )
 
         // Ajustes que sirven para apagar la protección.
