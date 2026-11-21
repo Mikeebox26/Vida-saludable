@@ -78,7 +78,8 @@ object Usage {
         "com.oplus.dialer", "com.coloros.dialer", "com.oplus.incallui",
     )
     private val MESSAGE_APPS = setOf(
-        "com.whatsapp", "com.whatsapp.w4b", "com.google.android.apps.messaging", "com.android.mms",
+        // WhatsApp y WhatsApp Business quedan bloqueados en modo investigación (pedido de Mateo): solo SMS.
+        "com.google.android.apps.messaging", "com.android.mms",
         "com.oplus.mms", "com.coloros.mms",
     )
     private val HOME_HINTS = listOf(

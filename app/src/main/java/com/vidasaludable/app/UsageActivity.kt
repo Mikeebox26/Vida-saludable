@@ -137,7 +137,7 @@ class UsageActivity : Activity() {
         c.addView(label(if (active) "📚  Modo investigación activo" else "📚  Modo investigación", 17f,
             if (active) Ui.AMBER else Ui.TEXT, bold = true))
         val allowed = when (prefs.exceptionsMode) {
-            0 -> "el navegador, llamadas, mensajes (SMS y WhatsApp), bancos y mapas"
+            0 -> "el navegador, llamadas, mensajes de texto (SMS), bancos y mapas. WhatsApp y redes sociales quedan bloqueados"
             1 -> "el navegador, llamadas y bancos"
             else -> "solo el navegador"
         }
@@ -147,7 +147,7 @@ class UsageActivity : Activity() {
         ).apply { setPadding(0, dp(6), 0, 0) })
         c.addView(primaryButton("Cambiar qué sigue funcionando", filled = false) {
             withPin {
-                val opts = arrayOf("Llamadas, mensajes, bancos y mapas", "Solo llamadas y bancos", "Solo el navegador")
+                val opts = arrayOf("Llamadas, SMS, bancos y mapas", "Solo llamadas y bancos", "Solo el navegador")
                 AlertDialog.Builder(this).setTitle("Durante el modo investigación")
                     .setSingleChoiceItems(opts, prefs.exceptionsMode) { d, which ->
                         prefs.exceptionsMode = which; d.dismiss(); render()
