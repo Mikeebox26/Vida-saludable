@@ -81,12 +81,18 @@ object Usage {
         "com.whatsapp", "com.whatsapp.w4b", "com.google.android.apps.messaging", "com.android.mms",
         "com.oplus.mms", "com.coloros.mms",
     )
+    private val HOME_HINTS = listOf(
+        "launcher", "assistantscreen", "quicksearchbox", "recents", "wallpaper", "systemui",
+        "com.oplus.uiengine", "com.coloros.smartsidebar", "com.oplus.smartsidebar", "permissioncontroller",
+    )
     private val MAP_APPS = setOf("com.google.android.apps.maps", "com.waze")
 
     /** Apps que siempre funcionan: el sistema, el teclado, el inicio, Ajustes, navegadores y esta app. */
     fun allowedDuringResearch(context: Context, prefs: Prefs, pkg: String): Boolean {
         if (pkg == context.packageName || pkg == "android" || pkg == "com.android.systemui") return true
         if (pkg in launchers(context) || pkg in keyboards(context)) return true
+        // Pantalla de inicio, recientes y panel de widgets del teléfono (Oppo/ColorOS y otros): nunca se tapan.
+        if (HOME_HINTS.any { pkg.lowercase().contains(it) }) return true
         // Teclados (también el "teclado seguro" de Oppo/ColorOS que sale al escribir el PIN).
         val p = pkg.lowercase()
         if (p.contains("keyboard") || p.contains("inputmethod") || p.contains(".ime") || p.contains("swiftkey") || p.contains("gboard")) return true

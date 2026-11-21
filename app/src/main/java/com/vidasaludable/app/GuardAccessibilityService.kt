@@ -170,7 +170,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
         // Evitar revisar la pantalla demasiadas veces por segundo.
         val now = SystemClock.uptimeMillis()
-        val minGap = if (pkg in SOCIAL_APPS) 700 else 350
+        val minGap = if (pkg in SOCIAL_APPS) 250 else 350
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && now - lastScan < minGap) return
         lastScan = now
 
@@ -401,11 +401,16 @@ class GuardAccessibilityService : AccessibilityService() {
             true
         }
         // Anuncios que el usuario bloqueó con el botón: se saltan siempre.
-        if (ad && !suggestive) {
+        var known = false
+        if (ad) {
             val blocked = prefs.blockedAds
-            if (blocked.isNotEmpty() && texts.any { t -> blocked.any { b -> t == b || (Blocklist.looksLikeDomain(b) && t.contains(b)) } }) suggestive = true
+            known = blocked.isNotEmpty() && texts.any { t -> blocked.any { b -> t == b || (Blocklist.looksLikeDomain(b) && t.contains(b)) } }
+            if (known) suggestive = true
         }
-        if (ad && !suggestive) showAdButton(adSignatures(texts, markerAt)) else if (!ad) scheduleAdButtonHide()
+        // El botón 🚫 sale en cualquier anuncio aún no guardado (también encima de la capa que lo tapa).
+        if (ad && !known) showAdButton(adSignatures(texts, markerAt)) else if (!ad) scheduleAdButtonHide()
+        // "Tapar todos los anuncios": cualquier anuncio se tapa al instante, sin esperar al botón.
+        if (ad && prefs.coverAllAds) suggestive = true
         // YouTube: con "Bloquear anuncios" activo, se toca "Saltar" en cualquier anuncio apenas aparece.
         val isYoutube = root.packageName?.toString()?.contains("youtube") == true
         if (ad && skip != null && isYoutube && prefs.blockAds && !suggestive) {
@@ -420,7 +425,7 @@ class GuardAccessibilityService : AccessibilityService() {
         // Anuncio bloqueado: se tapa al instante (sin imagen ni sonido) y se pasa al siguiente video.
         showAdCover()
         val now = SystemClock.uptimeMillis()
-        if (now - lastAction < 900) return
+        if (now - lastAction < 600) return
         lastAction = now
         val retry = now - lastAdHandled < 4000
         lastAdHandled = now
@@ -499,6 +504,8 @@ class GuardAccessibilityService : AccessibilityService() {
             getSystemService(android.view.WindowManager::class.java).addView(view, lp)
             adCover = view
         } catch (_: Exception) { return }
+        // El botón 🚫 queda encima de la capa para poder guardar el anuncio.
+        if (adButton != null) { val sigs = adSigs; removeAdButton(); showAdButton(sigs) }
         try {
             val am = getSystemService(android.media.AudioManager::class.java)
             if (!am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
@@ -559,12 +566,14 @@ class GuardAccessibilityService : AccessibilityService() {
         if (adButton != null) return
         val d = resources.displayMetrics.density
         val btn = android.widget.TextView(this).apply {
-            text = "🚫 Bloquear este anuncio"
-            setTextColor(android.graphics.Color.WHITE)
-            textSize = 14f
-            setPadding((14 * d).toInt(), (10 * d).toInt(), (14 * d).toInt(), (10 * d).toInt())
+            text = "🚫"
+            contentDescription = "Bloquear este anuncio"
+            textSize = 22f
+            gravity = android.view.Gravity.CENTER
+            width = (48 * d).toInt(); height = (48 * d).toInt()
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(android.graphics.Color.parseColor("#E0C62828")); cornerRadius = 24 * d
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(android.graphics.Color.parseColor("#E6C62828"))
             }
             setOnClickListener {
                 val list = adSigs

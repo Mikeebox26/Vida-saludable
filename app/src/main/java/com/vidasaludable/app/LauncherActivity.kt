@@ -153,10 +153,9 @@ class LauncherActivity : Activity() {
                     (if (ev.begin <= now) "▶ Ahora: " else "📅 ${fmt.format(Date(ev.begin))}  ") + ev.title
             }
         }.start()
-        status.text = when {
-            Usage.isResearchMode(prefs) -> "📚 Modo investigación: solo lo esencial hasta la medianoche"
-            else -> "Las apps en gris con 🔒 están bloqueadas"
-        }
+        // Sin avisos en el inicio: solo los iconos grises dicen qué está bloqueado.
+        status.text = ""
+        (status.parent as? View)?.visibility = View.GONE
         Thread {
             val list = loadApps()
             runOnUiThread { apps = list; render() }
