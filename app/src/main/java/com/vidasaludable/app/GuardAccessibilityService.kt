@@ -399,6 +399,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val userWords = prefs.keywords
         val texts = ArrayList<String>()
         var markerAt = -1
+        var adRect: android.graphics.Rect? = null
         walk(root, 0) { node ->
             val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase().trim()
             val id = node.viewIdResourceName?.lowercase() ?: ""
@@ -406,7 +407,7 @@ class GuardAccessibilityService : AccessibilityService() {
                 if (texts.size < 200) texts.add(txt)
                 if (AD_MARKERS.any { txt == it || txt.startsWith("$it ") || txt.startsWith("$it·") || txt.contains(" · $it") }) {
                     ad = true
-                    if (markerAt < 0) markerAt = texts.size - 1
+                    if (markerAt < 0) { markerAt = texts.size - 1; adRect = adRegion(node) }
                 }
                 if (SUGGESTIVE_AD.containsMatchIn(txt) || AGGRESSIVE_AD.containsMatchIn(txt) || userWords.any { txt.contains(it) }) suggestive = true
                 if (skip == null && SKIP_PHRASES.any { txt.startsWith(it) }) {
@@ -444,7 +445,7 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
         // Anuncio bloqueado: se tapa al instante (sin imagen ni sonido) y se pasa al siguiente video.
-        showAdCover()
+        showAdCover(adRect)
         val now = SystemClock.uptimeMillis()
         if (now - lastAction < 600) return
         lastAction = now
@@ -452,14 +453,14 @@ class GuardAccessibilityService : AccessibilityService() {
         lastAdHandled = now
         val isShorts = isYoutube && texts.any { it == "shorts" || it.startsWith("shorts ") } ||
             ((root.packageName?.toString() ?: "") in FEED_SWIPE_APPS)
-        val done = when {
+        // Nunca se sale de la app ni de los videos: se salta el anuncio o se desliza al siguiente.
+        // En un video normal de YouTube sin "Saltar", el anuncio queda tapado y en silencio hasta que termine.
+        when {
             skip != null -> skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            isShorts -> swipeUp() || (scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true)
-            scrollable != null -> scrollable!!.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            else -> false
+            isYoutube && !isShorts -> Unit
+            else -> if (!swipeUp()) scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         }
-        // En YouTube nunca se sale: si el anuncio no se puede saltar, queda tapado y en silencio hasta que termine.
-        if (!done && !isYoutube && retry) performGlobalAction(GLOBAL_ACTION_BACK)
+        if (retry) Unit
     }
 
     /** Desliza hacia arriba (siguiente Short / Reel / TikTok). */
@@ -493,34 +494,73 @@ class GuardAccessibilityService : AccessibilityService() {
         handler.postDelayed(hideCoverTask, 500)
     }
 
-    private fun showAdCover() {
+    /**
+     * Zona del anuncio: se sube desde la etiqueta "Patrocinado"/"Anuncio" hasta el recuadro del anuncio
+     * (el elemento de la lista o el reproductor), sin pasar de la mitad de la pantalla.
+     */
+    private fun adRegion(marker: AccessibilityNodeInfo): android.graphics.Rect? {
+        val screenH = resources.displayMetrics.heightPixels
+        val screenW = resources.displayMetrics.widthPixels
+        var best = android.graphics.Rect()
+        marker.getBoundsInScreen(best)
+        var n: AccessibilityNodeInfo? = marker.parent
+        var depth = 0
+        while (depth < 12) {
+            val cur = n ?: break
+            val r = android.graphics.Rect()
+            cur.getBoundsInScreen(r)
+            if (cur.isScrollable || r.height() > screenH * 0.75) break
+            best = r
+            // Recuadro completo del anuncio (ancho de pantalla y alto suficiente): listo.
+            if (r.width() >= screenW * 0.9 && r.height() >= screenH * 0.25) break
+            n = cur.parent
+            depth++
+        }
+        if (best.height() < screenH * 0.08) return null // no se encontró el recuadro: tapar todo
+        return best
+    }
+
+    private fun coverParams(rect: android.graphics.Rect?): android.view.WindowManager.LayoutParams {
+        val full = rect == null
+        return android.view.WindowManager.LayoutParams(
+            if (full) android.view.WindowManager.LayoutParams.MATCH_PARENT else rect!!.width(),
+            if (full) android.view.WindowManager.LayoutParams.MATCH_PARENT else rect!!.height(),
+            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            android.graphics.PixelFormat.OPAQUE,
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            if (!full) { x = rect!!.left; y = rect.top }
+        }
+    }
+
+    private fun showAdCover(rect: android.graphics.Rect? = null) {
         handler.removeCallbacks(hideCoverTask)
-        if (adCover != null) return
+        adCover?.let { v ->
+            // Ya está puesta: se mueve con el anuncio (por ejemplo al desplazarse por el feed).
+            try { getSystemService(android.view.WindowManager::class.java).updateViewLayout(v, coverParams(rect)) } catch (_: Exception) {}
+            return
+        }
         val view = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
             setBackgroundColor(android.graphics.Color.parseColor("#1B2E28"))
             addView(android.widget.TextView(context).apply {
                 text = "🌿 Anuncio bloqueado"
-                textSize = 20f
+                textSize = if (rect == null) 20f else 15f
                 setTextColor(android.graphics.Color.WHITE)
                 gravity = android.view.Gravity.CENTER
             })
             addView(android.widget.TextView(context).apply {
                 text = BlockedActivity.QUOTES.random()
-                textSize = 15f
+                textSize = if (rect == null) 15f else 12f
                 setTextColor(android.graphics.Color.parseColor("#B2DFDB"))
                 gravity = android.view.Gravity.CENTER
                 setPadding(48, 24, 48, 0)
             })
         }
-        val lp = android.view.WindowManager.LayoutParams(
-            android.view.WindowManager.LayoutParams.MATCH_PARENT, android.view.WindowManager.LayoutParams.MATCH_PARENT,
-            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            android.graphics.PixelFormat.OPAQUE,
-        )
+        val lp = coverParams(rect)
         try {
             getSystemService(android.view.WindowManager::class.java).addView(view, lp)
             adCover = view
