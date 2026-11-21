@@ -147,7 +147,7 @@ class MainActivity : Activity() {
                 "No hace falta quitar tu cuenta de Google.",
             14f, Ui.MUTED,
         ).apply { setPadding(0, dp(8), 0, 0) })
-        home.addView(primaryButton(if (isHome) "Ver mi inicio" else "Elegir como pantalla de inicio", filled = !isHome) {
+        home.addView(primaryButton(if (isHome) "Ver mi inicio" else "Usar como pantalla de inicio", filled = !isHome) {
             if (isHome) startActivity(Intent(this, LauncherActivity::class.java)) else {
                 Toast.makeText(this, "Elige \"Inicio Vida Saludable\" como app de inicio", Toast.LENGTH_LONG).show()
                 LauncherActivity.openHomeSettings(this)
@@ -288,6 +288,18 @@ class MainActivity : Activity() {
     @Deprecated("API de Activity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == LauncherActivity.REQ_HOME) {
+            // Si la ventana directa no lo dejó como inicio, abrir Ajustes > Pantalla de inicio.
+            if (!LauncherActivity.isDefaultHome(this)) {
+                Toast.makeText(this, "Elige \"Inicio Vida Saludable\" como app de inicio", Toast.LENGTH_LONG).show()
+                LauncherActivity.openHomeSettingsScreen(this)
+            } else {
+                Prefs(this).homeSetupUntil = 0L
+                Toast.makeText(this, "Listo: Vida Saludable es tu pantalla de inicio", Toast.LENGTH_SHORT).show()
+            }
+            recreate()
+            return
+        }
         if (resultCode != RESULT_OK || data == null) return
         val uri: Uri? = when (requestCode) {
             REQ_TONE -> if (Build.VERSION.SDK_INT >= 33)

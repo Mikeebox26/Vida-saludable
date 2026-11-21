@@ -53,6 +53,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("github_token", v).apply()
 
     /** Hasta cuándo el guardián deja pasar el instalador (durante una actualización). */
+    /** Unos minutos para elegir Vida Saludable como pantalla de inicio sin que el guardián tape Ajustes. */
+    var homeSetupUntil: Long
+        get() = sp.getLong("home_setup_until", 0L)
+        set(v) = sp.edit().putLong("home_setup_until", v).apply()
+
     var allowInstallerUntil: Long
         get() = sp.getLong("allow_installer_until", 0L)
         set(v) = sp.edit().putLong("allow_installer_until", v).apply()

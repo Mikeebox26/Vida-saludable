@@ -6,6 +6,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.view.Gravity
@@ -262,7 +263,31 @@ class LauncherActivity : Activity() {
     }
 
     companion object {
+        const val REQ_HOME = 7301
+
+        /**
+         * Abre directamente la ventana de Android "¿Usar como app de inicio?".
+         * Si el teléfono no la tiene, abre Ajustes > Pantalla de inicio.
+         * Mientras tanto el guardián deja libre esa pantalla unos minutos.
+         */
         fun openHomeSettings(activity: Activity) {
+            Prefs(activity).homeSetupUntil = System.currentTimeMillis() + 3 * 60_000L
+            if (Build.VERSION.SDK_INT >= 29) {
+                try {
+                    val rm = activity.getSystemService(android.app.role.RoleManager::class.java)
+                    if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME) &&
+                        !rm.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
+                    ) {
+                        activity.startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), REQ_HOME)
+                        return
+                    }
+                } catch (_: Exception) {}
+            }
+            openHomeSettingsScreen(activity)
+        }
+
+        fun openHomeSettingsScreen(activity: Activity) {
+            Prefs(activity).homeSetupUntil = System.currentTimeMillis() + 3 * 60_000L
             try { activity.startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
             catch (_: Exception) { activity.startActivity(Intent(Settings.ACTION_SETTINGS)) }
         }
