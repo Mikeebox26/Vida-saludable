@@ -180,44 +180,17 @@ class FiltersActivity : Activity() {
             }
         }
 
-        // Control total (propietario del dispositivo)
-        val owner = Owner.isOwner(this)
-        step("🔒", "Control total (apps con candado)", owner,
-            if (owner) "Activo. En modo investigación las apps bloqueadas quedan en gris con candado, el incógnito de Chrome está apagado, " +
-                "la VPN no se puede quitar desde Ajustes y la app no se puede desinstalar."
-            else "Opcional y más fuerte: las apps bloqueadas quedan en gris con candado (como Bienestar digital), el incógnito de Chrome " +
-                "se apaga de verdad y la app no se puede desinstalar. Se activa una sola vez desde un computador con ADB.") {
-            if (owner) {
-                add(primaryButton("Quitar control total (pide PIN)", filled = false) {
-                    if (!prefs.hasPin) { Owner.release(this@FiltersActivity); render() }
-                    else askPin("Escribe tu PIN para quitar el control total") { pin ->
-                        if (prefs.checkPin(pin)) {
-                            Owner.release(this@FiltersActivity); toast("Control total quitado"); render()
-                        } else toast("PIN incorrecto")
-                    }
-                })
-            } else {
-                add(label(
-                    "1. Ajustes > Usuarios y cuentas: quita por ahora TODAS las cuentas (Google, HeyTap/Oppo y otras). " +
-                        "Android no deja activarlo si hay cuentas. Tus datos no se borran; luego vuelves a iniciar sesión.\n" +
-                        "2. Conecta el teléfono al computador como la vez pasada y escribe:\n${Owner.ADB_COMMAND}\n" +
-                        "3. Si dice \"Success\", vuelve a agregar tus cuentas y abre esta pantalla.",
-                    14f, Ui.MUTED,
-                ).apply {
-                    background = Ui.rounded(Ui.AMBER_BG, dp(12).toFloat())
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                    setTextIsSelectable(true)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { topMargin = dp(12) }
-                })
-                add(primaryButton("Copiar comando", filled = false) {
-                    val cm = getSystemService(android.content.ClipboardManager::class.java)
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("adb", Owner.ADB_COMMAND))
-                    toast("Comando copiado")
-                })
-                add(primaryButton("Abrir cuentas", filled = false) { startActivity(Intent(Settings.ACTION_SYNC_SETTINGS)) })
-            }
+        // Control total: ya no se ofrece. Si quedó activo de antes, solo se puede quitar.
+        if (Owner.isOwner(this)) step("🔒", "Control total (antiguo)", true,
+            "Esta opción ya no se usa. Puedes quitarla con tu PIN; la protección normal sigue funcionando.") {
+            add(primaryButton("Quitar control total (pide PIN)", filled = false) {
+                if (!prefs.hasPin) { Owner.release(this@FiltersActivity); render() }
+                else askPin("Escribe tu PIN para quitar el control total") { pin ->
+                    if (prefs.checkPin(pin)) {
+                        Owner.release(this@FiltersActivity); toast("Control total quitado"); render()
+                    } else toast("PIN incorrecto")
+                }
+            })
         }
 
         // 5. Palabras prohibidas (se guardan ocultas: nunca se muestran en pantalla)
@@ -249,6 +222,41 @@ class FiltersActivity : Activity() {
                     .setPositiveButton("Sí") { _, _ -> prefs.resetKeywords(); toast("Listo"); recreate() }
                     .setNegativeButton("No", null).show()
             }) else add(label("Para borrar palabras, pausa la protección con tu PIN.", 13f, Ui.MUTED))
+        }
+
+        // Limpiar mi algoritmo
+        step("🧹", "Limpiar mi algoritmo", if (prefs.cleanAlgorithm) true else null,
+            "Escribe los temas que no quieres ver. Cuando aparezca una publicación o video de esos temas en YouTube, Facebook, " +
+                "Instagram o TikTok, el guardián toca por ti \"No me interesa\". Además, cuando tú toques \"No me interesa\" en una app, " +
+                "las palabras de esa publicación se agregan a la lista. Así tus redes se van limpiando poco a poco.") {
+            add(label("🧹 Temas guardados: ${prefs.cleanTopics.size}", 14f, Ui.TEXT, bold = true).apply { setPadding(0, dp(10), 0, 0) })
+            add(Switch(this@FiltersActivity).apply {
+                text = "Limpiar mi algoritmo automáticamente"
+                isChecked = prefs.cleanAlgorithm
+                setOnCheckedChangeListener { _, on -> prefs.cleanAlgorithm = on }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8) }
+            })
+            val topics = EditText(this@FiltersActivity).apply {
+                hint = "Temas, separados por comas (ej. chismes, apuestas, peleas)"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                background = Ui.rounded(Ui.BG, dp(12).toFloat(), "#DCE8DF", dp(1))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(10) }
+            }
+            add(topics)
+            add(primaryButton("Agregar temas", filled = false) {
+                val nuevos = topics.text.toString().split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
+                if (nuevos.isEmpty()) { toast("Escribe al menos un tema de 3 letras o más"); return@primaryButton }
+                prefs.cleanTopics = prefs.cleanTopics + nuevos
+                toast("Agregados ${nuevos.size} temas"); recreate()
+            })
+            if (prefs.cleanTopics.isNotEmpty()) add(primaryButton("Borrar todos los temas", filled = false) {
+                prefs.cleanTopics = emptySet(); toast("Temas borrados"); recreate()
+            })
         }
 
         // Anuncios bloqueados con el botón "Bloquear este anuncio"

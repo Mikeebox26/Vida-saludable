@@ -151,6 +151,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("cover_all_ads", true)
         set(v) = sp.edit().putBoolean("cover_all_ads", v).apply()
 
+    /** Limpiar mi algoritmo: tocar "No me interesa" en publicaciones de estos temas, en todas las redes. */
+    var cleanAlgorithm: Boolean
+        get() = sp.getBoolean("clean_algorithm", true)
+        set(v) = sp.edit().putBoolean("clean_algorithm", v).apply()
+
+    var cleanTopics: Set<String>
+        get() = HashSet(sp.getStringSet("clean_topics", emptySet()) ?: emptySet())
+        set(v) = sp.edit().putStringSet("clean_topics", HashSet(v)).apply()
+
     /** Bloquear servidores de anuncios en todo el teléfono (apps y juegos). */
     var blockAds: Boolean
         get() = sp.getBoolean("block_ads", true)
