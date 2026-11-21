@@ -322,6 +322,12 @@ class GuardAccessibilityService : AccessibilityService() {
         if (!force && now - (lastTimeCheck[pkg] ?: 0L) < 15_000) return false
         lastTimeCheck[pkg] = now
         if (Usage.overLimit(this, prefs, pkg)) {
+            // Si hoy ya terminaste el modo investigación con tu PIN, no vuelve a empezar solo:
+            // solo se cierra la app que ya gastó su tiempo.
+            if (prefs.researchEndedDay == Usage.today()) {
+                block("Ya usaste el tiempo de hoy de ${Scope.label(this, pkg)}.", goHome = true, pkg = pkg)
+                return true
+            }
             Usage.startResearchMode(prefs, pkg)
             onResearchStarted()
             block("Se acabó el tiempo de ${Scope.label(this, pkg)} por hoy. Empieza el modo investigación.", goHome = true, pkg = pkg)
@@ -629,6 +635,15 @@ class GuardAccessibilityService : AccessibilityService() {
             if (!keepGoing) return false
         }
         return true
+    }
+
+    /** Al terminar el modo investigación con el PIN: quitar todo lo que quedó de él. */
+    fun onResearchEnded() {
+        allowedCache.clear()
+        lastTimeCheck.clear()
+        hideOverlay(goHome = false)
+        refreshScope()
+        syncOwner(force = true)
     }
 
     /** Al empezar el modo investigación: aplicar ya, cerrar apps de entretenimiento y renovar la VPN. */

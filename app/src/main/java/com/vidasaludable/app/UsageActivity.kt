@@ -159,6 +159,7 @@ class UsageActivity : Activity() {
                 .setMessage("Hasta medianoche solo funcionarán el navegador para estudiar y las apps esenciales. Para terminarlo antes necesitarás tu PIN. ¿Empezamos?")
                 .setPositiveButton("Sí, empezar") { _, _ ->
                     Usage.startResearchMode(prefs, packageName)
+                    prefs.researchEndedDay = ""
                     GuardAccessibilityService.instance?.onResearchStarted() ?: FilterVpnService.reset(this)
                     Thread { Owner.sync(this) }.start()
                     render()
@@ -168,7 +169,8 @@ class UsageActivity : Activity() {
         if (active) c.addView(primaryButton("Terminar modo investigación (PIN)", filled = false) {
             withPin {
                 prefs.researchDay = ""
-                GuardAccessibilityService.instance?.refreshScope()
+                prefs.researchEndedDay = Usage.today()
+                GuardAccessibilityService.instance?.onResearchEnded()
                 FilterVpnService.reset(this)
                 Thread { Owner.sync(this) }.start()
                 render()
