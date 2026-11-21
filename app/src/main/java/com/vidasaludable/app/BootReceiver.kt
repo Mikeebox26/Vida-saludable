@@ -16,6 +16,7 @@ class BootReceiver : BroadcastReceiver() {
                 Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         try { Agenda.scheduleNext(context) } catch (_: Exception) {}
+        try { HomeInfo.scheduleVoice(context) } catch (_: Exception) {}
         if (Prefs(context).filterEnabled) {
             try { FilterVpnService.startIfAllowed(context) } catch (_: Exception) {}
         }
