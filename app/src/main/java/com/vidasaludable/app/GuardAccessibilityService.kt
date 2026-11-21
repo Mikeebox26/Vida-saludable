@@ -40,7 +40,7 @@ class GuardAccessibilityService : AccessibilityService() {
             if (!research) allowedCache.clear()
             tickCount++
             // En modo investigación se revisa cada 3 s; los límites, cada 30 s.
-            currentPkg?.let {
+            currentPkg?.takeIf { it != packageName && !isKeyboard(it) }?.let {
                 if (research) checkTime(it, force = true)
                 else if (tickCount % 10 == 0 && prefs.limits.containsKey(it)) checkTime(it, force = true)
             }
@@ -118,6 +118,10 @@ class GuardAccessibilityService : AccessibilityService() {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) currentPkg = pkg
             return
         }
+        // Teclados (también el teclado seguro del PIN): nunca se bloquean ni cambian la app actual.
+        if (isKeyboard(pkg)) return
+        // Mientras Vida Saludable está en pantalla (p. ej. escribiendo el PIN), no se bloquea nada.
+        if (currentPkg == packageName && rootInActiveWindow?.packageName?.toString() == packageName) return
 
         // Durante una actualización iniciada desde la app, la ventana de confirmación de Android nunca se tapa.
         if (updating() && INSTALLER_HINTS.any { pkg.contains(it) }) {
@@ -647,6 +651,18 @@ class GuardAccessibilityService : AccessibilityService() {
         return DATING_HINTS.any { p.contains(it) }
     }
 
+    private var keyboardCache: Set<String>? = null
+
+    private fun isKeyboard(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        if (KEYBOARD_HINTS.any { p.contains(it) }) return true
+        val list = keyboardCache ?: try {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                .inputMethodList.map { it.packageName }.toSet()
+        } catch (_: Exception) { emptySet() }.also { keyboardCache = it }
+        return pkg in list
+    }
+
     /** Durante una actualización iniciada desde la app, se permite el instalador. */
     private fun updating() = System.currentTimeMillis() < prefs.allowInstallerUntil
 
@@ -772,6 +788,8 @@ class GuardAccessibilityService : AccessibilityService() {
             pkg == "com.google.android.permissioncontroller"
 
     companion object {
+        val KEYBOARD_HINTS = listOf("keyboard", "inputmethod", "baidu.input", "swiftkey", "gboard", "securekb", ".ime")
+
         val INSTALLER_HINTS = listOf("packageinstaller", "installer", "appdetail", "securitypermission", "safecenter")
 
         /** Apps de videos en vertical: se pasa al siguiente deslizando hacia arriba. */
