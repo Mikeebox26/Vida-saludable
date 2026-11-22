@@ -17,6 +17,7 @@ class BootReceiver : BroadcastReceiver() {
         }
         try { Agenda.scheduleNext(context) } catch (_: Exception) {}
         try { HomeInfo.scheduleVoice(context) } catch (_: Exception) {}
+        try { Routine.schedule(context) } catch (_: Exception) {}
         if (Prefs(context).filterEnabled) {
             try { FilterVpnService.startIfAllowed(context) } catch (_: Exception) {}
         }
