@@ -133,8 +133,9 @@ class GuardAccessibilityService : AccessibilityService() {
         // Mientras Vida Saludable está en pantalla (p. ej. escribiendo el PIN), no se bloquea nada.
         if (currentPkg == packageName && rootInActiveWindow?.packageName?.toString() == packageName) return
 
-        // Durante una actualización iniciada desde la app, la ventana de confirmación de Android nunca se tapa.
-        if (updating() && INSTALLER_HINTS.any { pkg.contains(it) }) {
+        // Instalar o actualizar (también Vida Saludable, desde la app o desde el APK descargado):
+        // la ventana del instalador de Android / ColorOS nunca se tapa. Solo desinstalar sigue protegido.
+        if (INSTALLER_HINTS.any { pkg.contains(it) } && (updating() || isInstallScreen())) {
             if (overlay != null) hideOverlay(goHome = false)
             return
         }
@@ -347,6 +348,8 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         // Elegir Vida Saludable como pantalla de inicio es parte de configurarla: nunca se bloquea.
         if (System.currentTimeMillis() < prefs.homeSetupUntil) return
+        // Instalar o actualizar nunca se bloquea.
+        if (INSTALLER_HINTS.any { pkg.contains(it) } && (updating() || isInstallScreen())) return
         var touchesUs = false
         var dangerous = false
         var vpn = false
@@ -935,6 +938,25 @@ class GuardAccessibilityService : AccessibilityService() {
     /** Durante una actualización iniciada desde la app, se permite el instalador. */
     private fun updating() = System.currentTimeMillis() < prefs.allowInstallerUntil
 
+    /** Pantalla de instalar o actualizar una app (no de desinstalar). */
+    private fun isInstallScreen(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        var install = false
+        var uninstall = false
+        walk(root, 0) { node ->
+            val t = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase()
+            // Desinstalar, detener, desactivar, borrar datos o tocar accesibilidad/VPN: sigue protegido.
+            if (REMOVAL_PHRASES.any { t.contains(it) } || SETTINGS_DANGER_PHRASES.any { t.contains(it) } ||
+                t.contains("accesibilidad") || t.contains("accessibility") || t.contains("vpn")) uninstall = true
+            else if (INSTALL_PHRASES.any { t.contains(it) }) install = true
+            !uninstall
+        }
+        val ok = install && !uninstall
+        // Mientras dura la instalación (verificar, instalar, abrir), el instalador sigue libre.
+        if (ok) prefs.allowInstallerUntil = System.currentTimeMillis() + 5 * 60 * 1000L
+        return ok
+    }
+
     /** Recorre el árbol de la pantalla. visit devuelve false para detenerse. */
     private fun walk(node: AccessibilityNodeInfo, depth: Int, visit: (AccessibilityNodeInfo) -> Boolean): Boolean {
         if (depth > 40) return true
@@ -1074,6 +1096,8 @@ class GuardAccessibilityService : AccessibilityService() {
 
         val KEYBOARD_HINTS = listOf("keyboard", "inputmethod", "baidu.input", "swiftkey", "gboard", "securekb", ".ime")
 
+        val INSTALL_PHRASES = listOf("instalar", "actualizar", "install", "update", "instalando", "installing",
+            "verificando", "verifying", "app instalada", "app installed")
         val INSTALLER_HINTS = listOf("packageinstaller", "installer", "appdetail", "securitypermission", "safecenter")
 
         /** Apps de videos en vertical: se pasa al siguiente deslizando hacia arriba. */
