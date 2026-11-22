@@ -22,11 +22,10 @@ import com.vidasaludable.app.Ui.label
 import com.vidasaludable.app.Ui.primaryButton
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 /**
  * Alarma a pantalla completa de un evento del calendario. Lee el evento en voz alta y no deja
- * salir hasta marcar el check, que solo se habilita pasados 2 minutos.
+ * salir hasta marcar el check, que solo se habilita pasado el tiempo de espera.
  */
 class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
 
@@ -107,15 +106,21 @@ class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
         val t = tts ?: return
-        val es = Locale("es", "CO")
-        if (t.setLanguage(es) < TextToSpeech.LANG_AVAILABLE) t.setLanguage(Locale("es"))
+        Voice.setup(t)
+        var first = true
         val speak = object : Runnable {
             override fun run() {
-                val name = prefs.userName
-                val hello = if (name.isNotBlank()) "$name. $name. Hola, ¿cómo estás? " else ""
-                val text = hello + "Es hora de: $title. " + description.take(300)
-                t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "evento")
-                handler.postDelayed(this, 60_000)
+                val name = prefs.userName.trim()
+                // La primera vez saluda y lee el evento; luego solo un recordatorio corto cada 3 minutos.
+                val text = if (first) {
+                    (if (name.isNotBlank()) "Hola, $name. ¿Cómo estás? " else "Hola. ") +
+                        "Es hora de: $title. " + description.take(300)
+                } else {
+                    (if (name.isNotBlank()) "$name, " else "") + "recuerda: es hora de $title."
+                }
+                first = false
+                Voice.say(t, text, "evento")
+                handler.postDelayed(this, REPEAT_MS)
             }
         }
         handler.postDelayed(speak, if (prefs.alarmSound != null) SOUND_MS_CUSTOM + 1_000 else 6_000)
@@ -190,6 +195,7 @@ class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     companion object {
         const val EXTRA_TEST = "test"
         private const val SOUND_MS_CUSTOM = 20_000L
+        private const val REPEAT_MS = 3 * 60_000L
         fun intent(context: Context, test: Boolean = false) = Intent(context, EventAlarmActivity::class.java)
             .putExtra(EXTRA_TEST, test)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
