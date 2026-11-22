@@ -259,6 +259,57 @@ class FiltersActivity : Activity() {
             })
         }
 
+        // Entrenar mi algoritmo: lo que SÍ quiero ver
+        step("🌱", "Lo que sí quiero ver", if (prefs.trainAlgorithm && prefs.wantTopics.isNotEmpty()) true else null,
+            "Escribe los temas que quieres que te aparezcan (ej. recetas saludables, finanzas personales, programación). " +
+                "Cuando abras YouTube, Instagram, TikTok o Facebook (máximo cada 3 horas por app), Vida Saludable busca uno de tus temas " +
+                "y en YouTube abre el primer video. Buscar y ver esos temas es lo que más le enseña al algoritmo qué mostrarte.") {
+            val want = prefs.wantTopics
+            add(label(if (want.isEmpty()) "Aún no tienes temas." else "🌱 Tus temas: ${want.sorted().joinToString(", ")}", 14f, Ui.TEXT, bold = true)
+                .apply { setPadding(0, dp(10), 0, 0) })
+            add(Switch(this@FiltersActivity).apply {
+                text = "Buscar mis temas al abrir las redes"
+                isChecked = prefs.trainAlgorithm
+                setOnCheckedChangeListener { _, on -> prefs.trainAlgorithm = on }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(8) }
+            })
+            val wantField = EditText(this@FiltersActivity).apply {
+                hint = "Temas, separados por comas (ej. recetas saludables, inglés, ejercicio en casa)"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                background = Ui.rounded(Ui.BG, dp(12).toFloat(), "#DCE8DF", dp(1))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = dp(10) }
+            }
+            add(wantField)
+            add(primaryButton("Agregar temas", filled = false) {
+                val nuevos = wantField.text.toString().split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
+                if (nuevos.isEmpty()) { toast("Escribe al menos un tema de 3 letras o más"); return@primaryButton }
+                prefs.wantTopics = prefs.wantTopics + nuevos
+                toast("Agregados ${nuevos.size} temas"); recreate()
+            })
+            if (want.isNotEmpty()) {
+                val apps = listOf("YouTube" to "com.google.android.youtube", "Instagram" to "com.instagram.android",
+                    "TikTok" to "com.zhiliaoapp.musically", "Facebook" to "com.facebook.katana")
+                for ((name, pkg) in apps) {
+                    val installed = try { packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false }
+                    if (!installed) continue
+                    add(primaryButton("Buscar mis temas en $name ahora", filled = false) {
+                        val i = prefs.trainIndex
+                        prefs.trainIndex = i + 1
+                        val sorted = want.sorted()
+                        GuardAccessibilityService.openTopicSearch(this@FiltersActivity, pkg, sorted[Math.floorMod(i, sorted.size)])
+                    })
+                }
+                add(primaryButton("Borrar mis temas", filled = false) {
+                    prefs.wantTopics = emptySet(); toast("Temas borrados"); recreate()
+                })
+            }
+        }
+
         // Anuncios bloqueados con el botón "Bloquear este anuncio"
         step("6", "Anuncios bloqueados", null,
             "Cuando veas un anuncio en YouTube, Facebook, Instagram o TikTok aparece arriba un botón rojo 🚫. " +

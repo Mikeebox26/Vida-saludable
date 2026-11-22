@@ -147,9 +147,12 @@ class GuardAccessibilityService : AccessibilityService() {
             if (adButton != null && pkg !in SOCIAL_APPS) removeAdButton()
             if (adCover != null && pkg !in SOCIAL_APPS) hideAdCover()
             ensureFilter()
+            val previous = currentPkg
             currentPkg = pkg
             if (holdEventAlarm(pkg)) return
             if (checkTime(pkg, force = false)) return
+            // Entrenar mi algoritmo: al abrir una red social se buscan los temas que quiero ver.
+            if (pkg in SOCIAL_APPS && previous != pkg) maybeTrain(pkg)
         }
 
         // Fuera del modo investigación no se bloquea ninguna app: solo filtro de adultos, anuncios e incógnito.
@@ -559,6 +562,49 @@ class GuardAccessibilityService : AccessibilityService() {
             hideAdStep = 2; hideAdAt = SystemClock.uptimeMillis()
             handler.postDelayed({ clickAdOption() }, 700)
         } else hideAdStep = 0
+    }
+
+    // ---------- Entrenar mi algoritmo (temas que SÍ quiero ver) ----------
+
+    private val lastTrain = HashMap<String, Long>()
+    private var trainingTopic: String? = null
+    private var trainingUntil = 0L
+
+    /** Al abrir YouTube, Instagram, TikTok o Facebook (máximo cada 3 horas por app) abre la búsqueda de uno de mis temas. */
+    private fun maybeTrain(pkg: String) {
+        if (!prefs.trainAlgorithm || Usage.isResearchMode(prefs)) return
+        val topics = prefs.wantTopics.sorted()
+        if (topics.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - (lastTrain[pkg] ?: -TRAIN_EVERY) < TRAIN_EVERY) return
+        lastTrain[pkg] = now
+        val i = prefs.trainIndex
+        prefs.trainIndex = i + 1
+        val topic = topics[Math.floorMod(i, topics.size)]
+        handler.postDelayed({ openTopicSearch(this, pkg, topic); trainingTopic = topic; trainingUntil = SystemClock.uptimeMillis() + 12_000 }, 900)
+        handler.postDelayed({ openFirstResult() }, 4_000)
+    }
+
+    /** YouTube: en la búsqueda de mi tema, abre el primer video que habla de él (ver es lo que más enseña al algoritmo). */
+    private fun openFirstResult() {
+        val topic = trainingTopic ?: return
+        if (SystemClock.uptimeMillis() > trainingUntil) return
+        trainingTopic = null
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString()?.contains("youtube") != true) return
+        val words = topic.split(" ").filter { it.length >= 3 }.ifEmpty { listOf(topic) }
+        var target: AccessibilityNodeInfo? = null
+        walk(root, 0) { n ->
+            val t = ((n.contentDescription ?: "").toString() + " " + (n.text ?: "")).lowercase()
+            if (t.length > 15 && words.all { t.contains(it) } && AD_MARKERS.none { t.startsWith(it) } && !n.isEditable) {
+                val c = clickableSelfOrParent(n)
+                if (c != null) {
+                    @Suppress("DEPRECATION")
+                    target = AccessibilityNodeInfo.obtain(c); false
+                } else true
+            } else true
+        }
+        target?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     // ---------- Limpiar mi algoritmo ----------
@@ -1079,6 +1125,40 @@ class GuardAccessibilityService : AccessibilityService() {
             pkg == "com.google.android.permissioncontroller"
 
     companion object {
+        const val TRAIN_EVERY = 3 * 60 * 60 * 1000L
+
+        /** Abre la búsqueda de un tema dentro de la red social. */
+        fun openTopicSearch(context: Context, pkg: String, topic: String) {
+            val q = android.net.Uri.encode(topic)
+            val tag = topic.replace(Regex("[^\\p{L}\\p{N}]"), "")
+            val intents = when {
+                pkg.contains("youtube") -> listOf(
+                    Intent(Intent.ACTION_SEARCH).setPackage(pkg).putExtra("query", topic),
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/results?search_query=$q")).setPackage(pkg),
+                )
+                pkg.contains("instagram") -> listOf(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.instagram.com/explore/tags/$tag/")).setPackage(pkg),
+                )
+                pkg.contains("facebook") -> listOf(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.facebook.com/search/top/?q=$q")).setPackage(pkg),
+                )
+                pkg in FEED_SWIPE_APPS || pkg.contains("musically") -> listOf(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.tiktok.com/search?q=$q")).setPackage(pkg),
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("snssdk1233://search?keyword=$q")).setPackage(pkg),
+                )
+                pkg.contains("pinterest") -> listOf(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.pinterest.com/search/pins/?q=$q")).setPackage(pkg),
+                )
+                pkg.contains("twitter") -> listOf(
+                    Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://twitter.com/search?q=$q")).setPackage(pkg),
+                )
+                else -> emptyList()
+            }
+            for (i in intents) {
+                try { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
+            }
+        }
+
         val MENU_DESC = listOf("más opciones", "mas opciones", "more options", "menú de acciones", "menu de acciones",
             "action menu", "opciones de la publicación", "más acciones", "more actions")
         /** Opciones del menú de un anuncio para no volver a verlo. */

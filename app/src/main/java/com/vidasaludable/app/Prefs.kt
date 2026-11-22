@@ -161,6 +161,20 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("clean_algorithm", true)
         set(v) = sp.edit().putBoolean("clean_algorithm", v).apply()
 
+    /** Temas que SÍ quiero ver: se buscan solos en YouTube, Instagram, TikTok y Facebook para entrenar el algoritmo. */
+    var wantTopics: Set<String>
+        get() = HashSet(sp.getStringSet("want_topics", emptySet()) ?: emptySet())
+        set(v) = sp.edit().putStringSet("want_topics", HashSet(v)).apply()
+
+    /** Al abrir una red social (cada 3 horas como máximo) se abre la búsqueda de uno de mis temas. */
+    var trainAlgorithm: Boolean
+        get() = sp.getBoolean("train_algorithm", true)
+        set(v) = sp.edit().putBoolean("train_algorithm", v).apply()
+
+    var trainIndex: Int
+        get() = sp.getInt("train_index", 0)
+        set(v) = sp.edit().putInt("train_index", v).apply()
+
     var cleanTopics: Set<String>
         get() = HashSet(sp.getStringSet("clean_topics", emptySet()) ?: emptySet())
         set(v) = sp.edit().putStringSet("clean_topics", HashSet(v)).apply()
