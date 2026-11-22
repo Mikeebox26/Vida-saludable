@@ -30,10 +30,29 @@ object Scope {
         "mastercard", "paypal", "binance", "crypto", "coinbase", "bolsa", "invest", "trading",
     )
 
+    /** Bancos y billeteras cuyo paquete no lleva palabras como "bank" (p. ej. Bancolombia = com.todo1.mobile). */
+    private val FINANCE_PACKAGES = setOf(
+        "com.todo1.mobile", "com.todo1.davivienda.mobileapp", "com.nu.production", "com.nequi.mobileapp",
+        "com.grupoavaloc1.bancamovil", "com.avvillas.avmovil", "com.bancodebogota.bancamovil",
+        "com.bancodeoccidente.occimovil", "com.bancopopular.portal", "com.cajasocial.mobile",
+        "com.mercadopago.wallet", "com.mercadolibre", "com.rappi.pay", "com.tpaga.app", "com.efecty.app",
+        "com.google.android.apps.walletnfcrel", "com.samsung.android.spay", "com.coloros.wallet", "com.finshell.wallet",
+        "com.oplus.wallet", "com.heytap.wallet", "co.com.bbva.mb", "com.ualabank", "com.uala",
+    )
+    private val FINANCE_EXTRA_HINTS = listOf("banca", "banc", "todo1", "fintech", "cooperativ", "fiduc")
+
     fun isFinance(pkg: String): Boolean {
         val p = pkg.lowercase()
-        return FINANCE_HINTS.any { p.contains(it) }
+        return p in FINANCE_PACKAGES || FINANCE_HINTS.any { p.contains(it) } || FINANCE_EXTRA_HINTS.any { p.contains(it) }
     }
+
+    /** Apps financieras instaladas: no pasan por la VPN ni el guardián las mira. */
+    @Suppress("DEPRECATION")
+    fun installedFinance(context: Context): Set<String> = try {
+        context.packageManager.getInstalledApplications(0).map { it.packageName }
+            .filter { isFinance(it) && it !in GuardAccessibilityService.LOAN_APPS && GuardAccessibilityService.LOAN_HINTS.none { h -> it.lowercase().contains(h) } }
+            .toSet()
+    } catch (_: Exception) { emptySet() }
 
     /** Navegadores instalados: apps que abren cualquier enlace web, más los conocidos. */
     fun browsers(context: Context): Set<String> {
