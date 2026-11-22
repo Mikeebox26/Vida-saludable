@@ -45,7 +45,11 @@ class LauncherActivity : Activity() {
     private lateinit var clock: TextView
     private lateinit var dateView: TextView
     private lateinit var widgets: LinearLayout
-    private lateinit var widgetScroll: ScrollView
+    private lateinit var pager: android.widget.HorizontalScrollView
+    private lateinit var dots: LinearLayout
+    /** Página de widget que se ve ahora (un widget por página, se pasa deslizando a los lados). */
+    private var page = 0
+    private val bodyScrolls = mutableListOf<ScrollView>()
     private lateinit var dock: LinearLayout
     private lateinit var drawer: LinearLayout
     private lateinit var drawerScroll: ScrollView
@@ -72,7 +76,7 @@ class LauncherActivity : Activity() {
                 val dy = e2.rawY - (e1?.rawY ?: e2.rawY)
                 val dx = e2.rawX - (e1?.rawX ?: e2.rawX)
                 if (abs(dy) < abs(dx) || abs(vy) < 600) return false
-                if (!drawerOpen && dy < -dp(60) && !widgetScroll.canScrollVertically(1)) { openDrawer(); return true }
+                if (!drawerOpen && dy < -dp(60) && bodyScrolls.getOrNull(page)?.canScrollVertically(1) != true) { openDrawer(); return true }
                 if (drawerOpen && dy > dp(60) && !drawerScroll.canScrollVertically(-1)) { closeDrawer(); return true }
                 return false
             }
@@ -136,13 +140,33 @@ class LauncherActivity : Activity() {
                 .apply { topMargin = dp(16); bottomMargin = dp(12) }
             setOnClickListener { openGoogle() }
         })
-        widgets = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        widgetScroll = ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(widgets)
+        widgets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pager = object : android.widget.HorizontalScrollView(this) {
+            private var flung = false
+            override fun fling(velocityX: Int) {
+                flung = true
+                goToPage(page + if (velocityX > 0) 1 else -1)
+            }
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                val r = super.onTouchEvent(ev)
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    if (!flung) goToPage(Math.round(scrollX.toFloat() / pageWidth().coerceAtLeast(1)))
+                    flung = false
+                }
+                return r
+            }
+        }.apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            addView(widgets, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        home.addView(widgetScroll)
+        home.addView(pager)
+        dots = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        home.addView(dots)
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -161,19 +185,43 @@ class LauncherActivity : Activity() {
         return home
     }
 
-    /** Tarjeta translúcida de widget. */
+    private fun pageWidth() = resources.displayMetrics.widthPixels - dp(32)
+
+    private fun goToPage(p: Int, smooth: Boolean = true) {
+        val n = widgets.childCount
+        page = if (n == 0) 0 else p.coerceIn(0, n - 1)
+        if (smooth) pager.smoothScrollTo(page * pageWidth(), 0) else pager.scrollTo(page * pageWidth(), 0)
+        renderDots()
+    }
+
+    private fun renderDots() {
+        dots.removeAllViews()
+        val n = widgets.childCount
+        if (n < 2) return
+        for (i in 0 until n) dots.addView(View(this).apply {
+            background = Ui.rounded(if (i == page) "#FFFFFFFF" else "#66FFFFFF", dp(4).toFloat())
+            layoutParams = LinearLayout.LayoutParams(if (i == page) dp(18) else dp(7), dp(7)).apply { setMargins(dp(3), 0, dp(3), 0) }
+            setOnClickListener { goToPage(i) }
+        })
+    }
+
+    /** Una página con un widget grande (como las pantallas de un teléfono normal). */
     private fun widget(emoji: String, title: String, body: String, onClick: (() -> Unit)? = null, action: Pair<String, () -> Unit>? = null): View {
+        val pageView = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(pageWidth(), LinearLayout.LayoutParams.MATCH_PARENT)
+            setPadding(dp(4), 0, dp(4), 0)
+        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = Ui.rounded("#59000000", dp(20).toFloat())
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { bottomMargin = dp(10) }
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = Ui.rounded("#59000000", dp(24).toFloat())
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             if (onClick != null) setOnClickListener { onClick() }
         }
+        pageView.addView(box)
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(TextView(this).apply {
-            text = "$emoji  $title"
+            text = title
             textSize = 13f
             setTextColor(0xCCFFFFFF.toInt())
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
@@ -189,17 +237,31 @@ class LauncherActivity : Activity() {
         })
         box.addView(head)
         box.addView(TextView(this).apply {
-            text = body
-            textSize = 15f
-            setTextColor(android.graphics.Color.WHITE)
-            setLineSpacing(0f, 1.15f)
-            setPadding(0, dp(6), 0, 0)
+            text = emoji
+            textSize = 44f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(6))
         })
-        return box
+        val bodyScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(TextView(this@LauncherActivity).apply {
+                text = body
+                textSize = 18f
+                gravity = Gravity.CENTER_HORIZONTAL
+                setTextColor(android.graphics.Color.WHITE)
+                setLineSpacing(0f, 1.2f)
+                if (onClick != null) setOnClickListener { onClick() }
+            })
+        }
+        bodyScrolls.add(bodyScroll)
+        box.addView(bodyScroll)
+        return pageView
     }
 
     private fun renderWidgets() {
         widgets.removeAllViews()
+        bodyScrolls.clear()
         val w = weather
 
         // Clima
@@ -240,6 +302,7 @@ class LauncherActivity : Activity() {
                 if (agendaLines.isEmpty()) "Nada más en tu agenda hoy." else agendaLines.joinToString("\n"),
                 onClick = { startActivity(Intent(this, MainActivity::class.java)) }))
         }
+        pager.post { goToPage(page, smooth = false) }
     }
 
     /** Al tocar el consejo: la receta completa (o la pantalla de Alimentación). */
@@ -364,7 +427,7 @@ class LauncherActivity : Activity() {
         super.onNewIntent(intent)
         // Botón de inicio estando ya aquí: cierra el cajón como en un teléfono normal.
         closeDrawer()
-        widgetScroll.smoothScrollTo(0, 0)
+        goToPage(0)
     }
 
     @Deprecated("API de Activity")
