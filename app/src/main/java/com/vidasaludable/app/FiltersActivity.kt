@@ -278,7 +278,7 @@ class FiltersActivity : Activity() {
                 ).apply { topMargin = dp(10) }
             })
             add(Switch(this@FiltersActivity).apply {
-                text = "Saltar todos los anuncios de YouTube y bloquear servidores de publicidad"
+                text = "Saltar anuncios de YouTube, bloquear servidores de publicidad y cerrar páginas emergentes"
                 isChecked = prefs.blockAds
                 setOnCheckedChangeListener { b, on ->
                     if (!on && locked) { b.isChecked = true; toast("Pausa la protección con tu PIN para apagarlo"); return@setOnCheckedChangeListener }

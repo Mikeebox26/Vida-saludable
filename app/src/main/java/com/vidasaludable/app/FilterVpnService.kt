@@ -60,6 +60,11 @@ class FilterVpnService : VpnService() {
             .setConfigureIntent(
                 PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             )
+        // Bancos y billeteras quedan fuera de la VPN: su conexión no pasa por aquí y no ven ninguna VPN.
+        for (bank in Scope.installedFinance(this)) {
+            if (bank == packageName) continue
+            try { builder.addDisallowedApplication(bank) } catch (_: Exception) {}
+        }
         val fd = builder.establish() ?: run { stopSelf(); return }
         tun = fd
         running = true

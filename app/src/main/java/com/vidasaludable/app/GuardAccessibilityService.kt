@@ -120,6 +120,16 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         // Teclados (también el teclado seguro del PIN): nunca se bloquean ni cambian la app actual.
         if (isKeyboard(pkg)) return
+        // Bancos y billeteras: nunca se lee su pantalla ni se pone nada encima. Solo se quita lo nuestro
+        // y, si el modo investigación es "solo navegador", se revisa el tiempo por el nombre de la app.
+        if (Scope.isFinance(pkg) && !isLoanApp(pkg) && !isDatingApp(pkg)) {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                removeAdButton(); hideAdCover()
+                currentPkg = pkg
+                if (Usage.isResearchMode(prefs)) checkTime(pkg, force = false)
+            }
+            return
+        }
         // Mientras Vida Saludable está en pantalla (p. ej. escribiendo el PIN), no se bloquea nada.
         if (currentPkg == packageName && rootInActiveWindow?.packageName?.toString() == packageName) return
 
@@ -154,8 +164,7 @@ class GuardAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Del resto de apps (bancos, mensajes…) solo usamos el nombre de arriba: nunca su contenido.
-        if (Scope.isFinance(pkg)) return
+        // Del resto de apps (mensajes…) solo usamos el nombre de arriba: nunca su contenido.
         if (pkg !in watched && !isSettingsLike(pkg)) return
 
         // Apps que solo sirven para navegar en privado: se bloquean completas.
@@ -184,7 +193,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
         // Evitar revisar la pantalla demasiadas veces por segundo.
         val now = SystemClock.uptimeMillis()
-        val minGap = if (pkg in SOCIAL_APPS) 250 else 350
+        val minGap = if (pkg in SOCIAL_APPS) 120 else 350
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && now - lastScan < minGap) return
         lastScan = now
 
@@ -223,6 +232,14 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
         val u = url
+        // Página emergente o redirección de anuncios: se cierra esa pestaña y se vuelve a la página anterior.
+        if (u != null && prefs.blockAds) {
+            val host = u.lowercase().substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':')
+            if (host.contains('.') && Blocklist.isPopup(host)) {
+                closePopup()
+                return
+            }
+        }
         if (u != null && u.length > 3 && Blocklist.isBlockedUrl(u, prefs.keywords)) {
             // Pantalla completa solo en modo investigación; si no, la búsqueda simplemente no se muestra
             // y queda Google (con SafeSearch) en la misma pestaña.
@@ -240,6 +257,16 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private var lastTabReplace = 0L
+    private var lastPopupClose = 0L
+
+    /** Cierra la página emergente: Atrás en una pestaña abierta sola la cierra y vuelve a la que la abrió. */
+    private fun closePopup() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastPopupClose < 1500) return
+        lastPopupClose = now
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        android.widget.Toast.makeText(this, "🚫 Página emergente cerrada", android.widget.Toast.LENGTH_SHORT).show()
+    }
 
     /**
      * Modo investigación: en vez de cerrar el navegador, la pestaña de entretenimiento
@@ -471,26 +498,18 @@ class GuardAccessibilityService : AccessibilityService() {
             if (adCover != null) scheduleCoverHide()
             return
         }
-        // Se tapa el anuncio más visible, solo en su recuadro.
-        val target = targets.maxByOrNull { it.rect.width().toLong() * it.rect.height() }!!
-        showAdCover(target.rect)
+        // Se tapa cada anuncio en su recuadro exacto (imagen o video y su texto), nunca la pantalla entera.
+        val shown = targets.sortedByDescending { it.rect.width().toLong() * it.rect.height() }.take(4)
+        showAdCovers(shown.map { it.rect })
 
         // Anuncio ya bloqueado: decirle a la app "No me interesa" para que no lo vuelva a mostrar.
-        if (isKnown(target)) hideAdInApp(target, menus)
+        shown.firstOrNull { isKnown(it) }?.let { hideAdInApp(it, menus) }
         val now = SystemClock.uptimeMillis()
         if (now - lastAction < 600) return
         lastAction = now
         lastAdHandled = now
-        val isShorts = isYoutube && allTexts.any { it == "shorts" || it.startsWith("shorts ") } ||
-            ((root.packageName?.toString() ?: "") in FEED_SWIPE_APPS)
-        val screenH = resources.displayMetrics.heightPixels
-        // Nunca se sale de la app: se toca "Saltar"; en Shorts/Reels/TikTok (anuncio a pantalla completa) se desliza.
-        // En el feed el anuncio queda tapado en su recuadro y se puede seguir bajando.
-        when {
-            skip != null -> skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            isShorts && target.rect.height() > screenH * 0.5 -> if (!swipeUp()) scrollable?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-            else -> Unit
-        }
+        // No se pasa al siguiente video: el anuncio queda tapado (y en silencio). Solo se toca "Saltar" si existe.
+        skip?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     // ---------- "No me interesa" en anuncios bloqueados ----------
@@ -656,7 +675,9 @@ class GuardAccessibilityService : AccessibilityService() {
         return try { dispatchGesture(g, null, null) } catch (_: Exception) { false }
     }
 
-    private var adCover: android.view.View? = null
+    /** Capas que tapan anuncios: una por anuncio en pantalla (puede haber varios en el feed). */
+    private val adCovers = ArrayList<android.view.View>()
+    private val adCover: android.view.View? get() = adCovers.firstOrNull()
     private var mutedByUs = false
     private val hideCoverTask = Runnable { hideAdCover() }
     private val recheckAdTask = object : Runnable {
@@ -665,18 +686,19 @@ class GuardAccessibilityService : AccessibilityService() {
             val r = rootInActiveWindow
             if (r == null || (r.packageName?.toString() ?: "") !in SOCIAL_APPS) { hideAdCover(); return }
             try { checkSocialAds(r) } catch (_: Exception) {}
-            handler.postDelayed(this, 700)
+            handler.postDelayed(this, 250)
         }
     }
 
     private fun scheduleCoverHide() {
         handler.removeCallbacks(hideCoverTask)
-        handler.postDelayed(hideCoverTask, 500)
+        handler.postDelayed(hideCoverTask, 300)
     }
 
     /**
-     * Zona del anuncio: se sube desde la etiqueta "Patrocinado"/"Anuncio" hasta el recuadro del anuncio
-     * (el elemento de la lista o el reproductor), sin pasar de la mitad de la pantalla.
+     * Zona exacta del anuncio: se sube desde la etiqueta "Patrocinado"/"Anuncio" hasta el elemento de la lista
+     * que lo contiene (imagen o video + texto del anunciante + botón), o hasta el reproductor.
+     * Como Android da el tamaño visible, un anuncio que va entrando desde abajo se tapa desde su primer borde.
      */
     private fun adRegion(marker: AccessibilityNodeInfo): android.graphics.Rect {
         val screenH = resources.displayMetrics.heightPixels
@@ -684,17 +706,25 @@ class GuardAccessibilityService : AccessibilityService() {
         val markerRect = android.graphics.Rect()
         marker.getBoundsInScreen(markerRect)
         var best = android.graphics.Rect(markerRect)
-        var n: AccessibilityNodeInfo? = marker.parent
+        var cur: AccessibilityNodeInfo? = marker
         var depth = 0
-        while (depth < 12) {
-            val cur = n ?: break
-            val r = android.graphics.Rect()
-            cur.getBoundsInScreen(r)
-            if (cur.isScrollable || r.height() > screenH * 0.75) break
+        while (depth < 15) {
+            val parent = cur?.parent ?: break
+            // El padre es la lista (feed): "cur" es la publicación completa del anuncio.
+            if (parent.isScrollable) {
+                val r = android.graphics.Rect(); cur!!.getBoundsInScreen(r)
+                if (!r.isEmpty) best = r
+                break
+            }
+            val r = android.graphics.Rect(); parent.getBoundsInScreen(r)
+            // Sin lista (reproductor o pantalla completa de Shorts/Reels): no pasar de 3/4 de pantalla,
+            // salvo que el propio anuncio ocupe toda la pantalla (Shorts, Reels, TikTok).
+            if (r.height() > screenH * 0.75) {
+                if (best.height() > screenH * 0.6) best = r
+                break
+            }
             best = r
-            // Recuadro completo del anuncio (ancho de pantalla y alto suficiente): listo.
-            if (r.width() >= screenW * 0.9 && r.height() >= screenH * 0.25) break
-            n = cur.parent
+            cur = parent
             depth++
         }
         // No se encontró el recuadro: se tapa una franja alrededor de la etiqueta (donde va la imagen),
@@ -706,51 +736,59 @@ class GuardAccessibilityService : AccessibilityService() {
         return best
     }
 
-    private fun coverParams(rect: android.graphics.Rect?): android.view.WindowManager.LayoutParams {
-        val full = rect == null
-        return android.view.WindowManager.LayoutParams(
-            if (full) android.view.WindowManager.LayoutParams.MATCH_PARENT else rect!!.width(),
-            if (full) android.view.WindowManager.LayoutParams.MATCH_PARENT else rect!!.height(),
+    private fun coverParams(rect: android.graphics.Rect): android.view.WindowManager.LayoutParams =
+        android.view.WindowManager.LayoutParams(
+            rect.width(), rect.height(),
             android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             android.graphics.PixelFormat.OPAQUE,
         ).apply {
             gravity = android.view.Gravity.TOP or android.view.Gravity.START
-            if (!full) { x = rect!!.left; y = rect.top }
+            x = rect.left; y = rect.top
         }
-    }
 
-    private fun showAdCover(rect: android.graphics.Rect? = null) {
-        handler.removeCallbacks(hideCoverTask)
-        adCover?.let { v ->
-            // Ya está puesta: se mueve con el anuncio (por ejemplo al desplazarse por el feed).
-            try { getSystemService(android.view.WindowManager::class.java).updateViewLayout(v, coverParams(rect)) } catch (_: Exception) {}
-            return
-        }
-        val view = android.widget.LinearLayout(this).apply {
+    private fun newCoverView(small: Boolean): android.view.View =
+        android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER
             setBackgroundColor(android.graphics.Color.parseColor("#1B2E28"))
             addView(android.widget.TextView(context).apply {
                 text = "🌿 Anuncio bloqueado"
-                textSize = if (rect == null) 20f else 15f
+                textSize = if (small) 13f else 15f
                 setTextColor(android.graphics.Color.WHITE)
                 gravity = android.view.Gravity.CENTER
             })
-            addView(android.widget.TextView(context).apply {
+            if (!small) addView(android.widget.TextView(context).apply {
                 text = BlockedActivity.QUOTES.random()
-                textSize = if (rect == null) 15f else 12f
+                textSize = 12f
                 setTextColor(android.graphics.Color.parseColor("#B2DFDB"))
                 gravity = android.view.Gravity.CENTER
                 setPadding(48, 24, 48, 0)
             })
         }
-        val lp = coverParams(rect)
-        try {
-            getSystemService(android.view.WindowManager::class.java).addView(view, lp)
-            adCover = view
-        } catch (_: Exception) { return }
+
+    /** Pone (o mueve) una capa sobre cada anuncio, exactamente en su recuadro. */
+    private fun showAdCovers(rects: List<android.graphics.Rect>) {
+        handler.removeCallbacks(hideCoverTask)
+        val wm = getSystemService(android.view.WindowManager::class.java)
+        val minH = resources.displayMetrics.heightPixels * 0.12
+        val first = adCovers.isEmpty()
+        for ((i, rect) in rects.withIndex()) {
+            val existing = adCovers.getOrNull(i)
+            if (existing != null) {
+                try { wm.updateViewLayout(existing, coverParams(rect)) } catch (_: Exception) {}
+            } else {
+                val view = newCoverView(rect.height() < minH)
+                try { wm.addView(view, coverParams(rect)); adCovers.add(view) } catch (_: Exception) {}
+            }
+        }
+        // Sobran capas (el anuncio ya salió de la pantalla): se quitan.
+        while (adCovers.size > rects.size) {
+            val v = adCovers.removeAt(adCovers.size - 1)
+            try { wm.removeView(v) } catch (_: Exception) {}
+        }
+        if (!first || adCovers.isEmpty()) return
         // El botón 🚫 queda encima de la capa para poder guardar el anuncio.
         if (adButton != null) { val sigs = adSigs; removeAdButton(); showAdButton(sigs) }
         try {
@@ -761,15 +799,16 @@ class GuardAccessibilityService : AccessibilityService() {
             }
         } catch (_: Exception) {}
         handler.postDelayed(hideCoverTask, 60_000) // seguro: nunca queda pegada
-        handler.postDelayed(recheckAdTask, 700)
+        handler.postDelayed(recheckAdTask, 250)
     }
 
     private fun hideAdCover() {
         handler.removeCallbacks(hideCoverTask)
         handler.removeCallbacks(recheckAdTask)
-        val v = adCover ?: return
-        adCover = null
-        try { getSystemService(android.view.WindowManager::class.java).removeView(v) } catch (_: Exception) {}
+        if (adCovers.isEmpty()) return
+        val wm = getSystemService(android.view.WindowManager::class.java)
+        for (v in adCovers) try { wm.removeView(v) } catch (_: Exception) {}
+        adCovers.clear()
         if (mutedByUs) {
             mutedByUs = false
             try {

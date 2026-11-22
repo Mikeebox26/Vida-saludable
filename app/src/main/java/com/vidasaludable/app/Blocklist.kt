@@ -80,9 +80,39 @@ object Blocklist {
         "startappservice.com", "adnxs.com", "criteo.com", "taboola.com", "outbrain.com", "pangle.io",
         "pangleglobal.com", "mintegral.com", "mintegral.net", "rayjump.com", "bigoad.com", "yandexadexchange.net",
         "ads.tiktok.com", "ads-api.tiktok.com", "an.facebook.com", "ads.youtube.com",
+        // Más redes de anuncios dentro de apps y juegos.
+        "amazon-adsystem.com", "aax.amazon-adsystem.com", "smaato.net", "fyber.com", "inner-active.mobi",
+        "appnext.com", "moloco.com", "adsmoloco.com", "bidmachine.io", "liftoff.io", "liftoff-creatives.io",
+        "pubmatic.com", "rubiconproject.com", "openx.net", "adsrvr.org", "media.net", "yieldmo.com",
+        "mtgglobals.com", "mobvista.com", "adcolony.xyz", "supersonic.com", "is.com", "kidoz.net",
+        "ogury.io", "presage.io", "hyprmx.com", "verve.com", "pubnative.net", "chartboost.cn",
+        "ads.linkedin.com", "ads.pinterest.com", "ads-twitter.com", "ads.yahoo.com", "adserver.yahoo.com",
+        "admob-cdn.com", "googleads4.g.doubleclick.net", "tpc.googlesyndication.com", "an.yandex.ru",
+        "adfox.ru", "propellerads.com", "popads.net", "popcash.net", "exoclick.com", "juicyads.com",
+        "trafficjunky.net", "adsterra.com", "hilltopads.net", "clickadu.com", "mgid.com", "revcontent.com",
     )
 
-    fun isAdServer(host: String): Boolean = matchesAny(host, adServers)
+    fun isAdServer(host: String): Boolean = matchesAny(host, adServers) || isPopup(host)
+
+    /** Redes que abren páginas emergentes, "popunders", redirecciones y avisos falsos de notificaciones. */
+    private val popupServers = setOf(
+        "propellerads.com", "propellerclick.com", "onclickads.net", "onclkds.com", "onclickalgo.com", "onclickperformance.com",
+        "popads.net", "popcash.net", "popmyads.com", "popunder.net", "poptm.com", "adcash.com", "admaven.com",
+        "ad-maven.com", "monetag.com", "galaksion.com", "clickadu.com", "hilltopads.net", "adsterra.com",
+        "adsterratech.com", "highperformanceformat.com", "profitablegatecpm.com", "zeropark.com", "trafficstars.com",
+        "tsyndicate.com", "realsrv.com", "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.net",
+        "richpush.co", "pushame.com", "push.house", "evadav.com", "megapu.sh", "pushground.com", "notix.io",
+        "a-ads.com", "bebi.com", "adxpansion.com", "plugrush.com", "clickaine.com", "rtbpop.com", "adspyglass.com",
+        "dolohen.com", "whitepark.biz", "bestoffersdirect.com", "go.oclasrv.com", "oclasrv.com", "ohrdsplu.com",
+        "pemsrv.com", "displayvertising.com", "acint.net", "ad.plus", "aclib.net", "acscdn.com", "lnkfrm.com",
+    )
+    /** Palabras en el dominio que casi siempre son ventanas emergentes o redirecciones de anuncios. */
+    private val popupHostWords = listOf("popunder", "popads", "popcash", "onclick", "clickadu", "adsterra", "propeller", "pushnotif")
+
+    fun isPopup(host: String): Boolean {
+        val h = host.lowercase().trimEnd('.')
+        return matchesAny(h, popupServers) || popupHostWords.any { h.contains(it) }
+    }
 
     private val DOMAIN_RE = Regex("^([a-z0-9-]+\\.)+[a-z]{2,}$")
     fun looksLikeDomain(t: String) = DOMAIN_RE.matches(t)
