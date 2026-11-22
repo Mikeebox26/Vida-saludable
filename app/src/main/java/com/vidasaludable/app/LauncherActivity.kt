@@ -51,6 +51,11 @@ class LauncherActivity : Activity() {
     private var page = 0
     private val bodyScrolls = mutableListOf<ScrollView>()
     private lateinit var dock: LinearLayout
+    private lateinit var frequent: GridLayout
+    private var frequentPkgs: List<String> = emptyList()
+    /** Última app que se intentó abrir, para avisar si Android devolvió al inicio sin abrirla. */
+    private var lastLaunchPkg: String? = null
+    private var lastLaunchAt = 0L
     private lateinit var drawer: LinearLayout
     private lateinit var drawerScroll: ScrollView
     private lateinit var grid: GridLayout
@@ -112,7 +117,7 @@ class LauncherActivity : Activity() {
             )
         }
         clock = TextView(this).apply {
-            textSize = 72f
+            textSize = 56f
             typeface = android.graphics.Typeface.create("sans-serif-thin", android.graphics.Typeface.NORMAL)
             setTextColor(android.graphics.Color.WHITE)
             setShadowLayer(12f, 0f, 2f, 0x99000000.toInt())
@@ -159,7 +164,7 @@ class LauncherActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             isFillViewport = true
             addView(widgets, android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(150))
         }
         home.addView(pager)
         dots = LinearLayout(this).apply {
@@ -167,6 +172,10 @@ class LauncherActivity : Activity() {
             setPadding(0, dp(10), 0, dp(4))
         }
         home.addView(dots)
+        // Espacio libre (se ve el fondo de pantalla) y abajo las apps que más usas, como en un teléfono normal.
+        home.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, 0, 1f) })
+        frequent = GridLayout(this).apply { columnCount = 4 }
+        home.addView(frequent)
         dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -213,15 +222,15 @@ class LauncherActivity : Activity() {
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
-            background = Ui.rounded("#59000000", dp(24).toFloat())
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = Ui.rounded("#59000000", dp(20).toFloat())
             layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             if (onClick != null) setOnClickListener { onClick() }
         }
         pageView.addView(box)
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(TextView(this).apply {
-            text = title
+            text = "$emoji  $title"
             textSize = 13f
             setTextColor(0xCCFFFFFF.toInt())
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
@@ -236,21 +245,15 @@ class LauncherActivity : Activity() {
             setOnClickListener { action.second() }
         })
         box.addView(head)
-        box.addView(TextView(this).apply {
-            text = emoji
-            textSize = 44f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(6))
-        })
         val bodyScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(TextView(this@LauncherActivity).apply {
                 text = body
-                textSize = 18f
-                gravity = Gravity.CENTER_HORIZONTAL
+                textSize = 15f
                 setTextColor(android.graphics.Color.WHITE)
-                setLineSpacing(0f, 1.2f)
+                setLineSpacing(0f, 1.15f)
+                setPadding(0, dp(6), 0, 0)
                 if (onClick != null) setOnClickListener { onClick() }
             })
         }
@@ -472,9 +475,18 @@ class LauncherActivity : Activity() {
         Thread {
             val lines = if (prefs.agendaEnabled) loadAgenda() else emptyList()
             val list = loadApps()
-            runOnUiThread { agendaLines = lines; apps = list; renderWidgets(); renderGrid(); renderDock() }
+            val freq = mostUsed(list)
+            runOnUiThread { agendaLines = lines; apps = list; frequentPkgs = freq; renderWidgets(); renderGrid(); renderDock() }
         }.start()
         if (apps.isNotEmpty()) { renderGrid(); renderDock() }
+        // Si Android nos devolvió al inicio justo después de tocar una app, decirlo en vez de quedarse callado.
+        val last = lastLaunchPkg
+        if (last != null && System.currentTimeMillis() - lastLaunchAt < 2_500) {
+            val name = apps.firstOrNull { it.pkg == last }?.label ?: last
+            val why = blockReason(last)
+            Toast.makeText(this, if (why != null) "$name: $why" else "El teléfono no dejó abrir $name. Intenta de nuevo.", Toast.LENGTH_LONG).show()
+        }
+        lastLaunchPkg = null
     }
 
     override fun onDestroy() {
@@ -568,6 +580,29 @@ class LauncherActivity : Activity() {
         ).distinct()
         val cell = (resources.displayMetrics.widthPixels - dp(32)) / 4
         wanted.mapNotNull { p -> apps.firstOrNull { it.pkg == p } }.forEach { dock.addView(appCell(it, cell, showLabel = false)) }
+
+        // Apps más usadas (8, sin repetir las de la fila fija).
+        frequent.removeAllViews()
+        frequentPkgs.filter { it !in wanted }.take(8).mapNotNull { p -> apps.firstOrNull { it.pkg == p } }.forEach {
+            val v = appCell(it, cell)
+            v.layoutParams = GridLayout.LayoutParams().apply { width = cell }
+            frequent.addView(v)
+        }
+    }
+
+    /** Apps que más usaste en los últimos 7 días (necesita el permiso de uso, que ya pide Uso del tiempo). */
+    private fun mostUsed(list: List<App>): List<String> {
+        val fallback = listOf("com.whatsapp", "com.whatsapp.w4b", "com.google.android.youtube", "com.google.android.gm",
+            "com.google.android.apps.maps", "com.google.android.calendar", "com.android.chrome", "com.brave.browser")
+        val launchable = list.map { it.pkg }.toSet() - packageName
+        val used = try {
+            val usm = getSystemService(android.app.usage.UsageStatsManager::class.java)
+            val now = System.currentTimeMillis()
+            usm.queryAndAggregateUsageStats(now - 7 * 86_400_000L, now)
+                .filter { it.key in launchable && it.value.totalTimeInForeground > 60_000 }
+                .entries.sortedByDescending { it.value.totalTimeInForeground }.map { it.key }
+        } catch (_: Exception) { emptyList() }
+        return (used + fallback.filter { it in launchable }).distinct()
     }
 
     private fun open(app: App) {
@@ -578,13 +613,23 @@ class LauncherActivity : Activity() {
                 .putExtra(BlockedActivity.EXTRA_APP, app.label))
             return
         }
-        try {
-            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                .setClassName(app.pkg, app.activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-            closeDrawer(animate = false)
+        lastLaunchPkg = app.pkg
+        lastLaunchAt = System.currentTimeMillis()
+        // Método oficial de Android para pantallas de inicio (ColorOS lo respeta mejor que un intent normal).
+        val opened = try {
+            getSystemService(android.content.pm.LauncherApps::class.java).startMainActivity(
+                android.content.ComponentName(app.pkg, app.activity), android.os.Process.myUserHandle(), null, null)
+            true
         } catch (_: Exception) {
-            Toast.makeText(this, "No se pudo abrir", Toast.LENGTH_SHORT).show()
+            try {
+                val i = packageManager.getLaunchIntentForPackage(app.pkg)
+                    ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClassName(app.pkg, app.activity)
+                startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
+                true
+            } catch (_: Exception) { false }
         }
+        if (opened) closeDrawer(animate = false)
+        else { lastLaunchPkg = null; Toast.makeText(this, "No se pudo abrir ${app.label}", Toast.LENGTH_SHORT).show() }
     }
 
     private fun openGoogle() {
