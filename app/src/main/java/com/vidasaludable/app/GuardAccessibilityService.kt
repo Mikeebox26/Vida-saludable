@@ -64,6 +64,13 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         prefs = Prefs(this)
+        SafeReset.applyOnce(this)
+        // Versión de emergencia: el guardián se apaga solo una vez. Se puede volver a encender en Accesibilidad.
+        if (SafeReset.guardShouldStop(this)) {
+            stopped = true
+            try { disableSelf() } catch (_: Exception) {}
+            return
+        }
         running = true
         refreshScope()
         registerReceiver(packagesChanged, IntentFilter().apply {
@@ -115,7 +122,10 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    private var stopped = false
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (stopped) return
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) currentPkg = pkg

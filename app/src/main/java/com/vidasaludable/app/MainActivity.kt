@@ -33,6 +33,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SafeReset.applyOnce(this)
         prefs = Prefs(this)
         @Suppress("DEPRECATION")
         window.statusBarColor = Color.parseColor(Ui.GREEN_DARK)

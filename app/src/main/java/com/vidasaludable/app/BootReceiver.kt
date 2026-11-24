@@ -7,6 +7,8 @@ import android.content.Intent
 /** Al encender el teléfono o actualizar la app, vuelve a encender el filtro. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // Versión de emergencia: apaga todo una vez y no vuelve a encender nada.
+        if (SafeReset.applyOnce(context)) return
         try { Commitment.check(context) } catch (_: Exception) {}
         try { Owner.sync(context) } catch (_: Exception) {}
         // Tras actualizar, algunos teléfonos apagan el servicio de accesibilidad: avisar para reactivarlo.

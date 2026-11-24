@@ -33,8 +33,13 @@ class FilterVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try { MediaGuard.start(this) } catch (_: Exception) {}
-        if (intent?.action == ACTION_STOP) {
+        SafeReset.applyOnce(this)
+        // Filtro apagado (por ejemplo tras la versión de emergencia): si Android lo arranca solo, se detiene.
+        if (intent?.action == ACTION_STOP || !prefs.filterEnabled) {
+            // Si Android lo inició como servicio en primer plano, hay que mostrar el aviso antes de cerrarlo.
+            if (intent?.action != ACTION_STOP) try { startForegroundNotice() } catch (_: Exception) {}
             stopFilter()
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
             stopSelf()
             return START_NOT_STICKY
         }
