@@ -151,11 +151,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("asked_name", false)
         set(v) = sp.edit().putBoolean("asked_name", v).apply()
 
-    /** Tapar al instante cualquier anuncio (no solo los bloqueados). Apagado: solo se tapan los que el usuario bloqueó. */
-    var coverAllAds: Boolean
-        get() = sp.getBoolean("cover_all_ads_v2", false)
-        set(v) = sp.edit().putBoolean("cover_all_ads_v2", v).apply()
-
     /** Limpiar mi algoritmo: tocar "No me interesa" en publicaciones de estos temas, en todas las redes. */
     var cleanAlgorithm: Boolean
         get() = sp.getBoolean("clean_algorithm", true)
@@ -179,18 +174,39 @@ class Prefs(context: Context) {
         get() = HashSet(sp.getStringSet("clean_topics", emptySet()) ?: emptySet())
         set(v) = sp.edit().putStringSet("clean_topics", HashSet(v)).apply()
 
-    /** Bloquear servidores de anuncios en todo el teléfono (apps y juegos). */
-    var blockAds: Boolean
-        get() = sp.getBoolean("block_ads", true)
-        set(v) = sp.edit().putBoolean("block_ads", v).apply()
+    /** YouTube Shorts bloqueados: al entrar se sale y se busca un tema sano. Apagarlo pide PIN. */
+    var blockShorts: Boolean
+        get() = sp.getBoolean("block_shorts", true)
+        set(v) = sp.edit().putBoolean("block_shorts", v).apply()
 
-    /** Anuncios que el usuario bloqueó con el botón (texto del anunciante o su dominio, en minúscula). */
-    var blockedAds: Set<String>
-        get() = HashSet(sp.getStringSet("blocked_ads", emptySet()) ?: emptySet())
-        set(v) = sp.edit().putStringSet("blocked_ads", HashSet(v)).apply()
+    /** Revisar las fotos nuevas de WhatsApp y apartar las sexuales. */
+    var mediaGuard: Boolean
+        get() = sp.getBoolean("media_guard", false)
+        set(v) = sp.edit().putBoolean("media_guard", v).apply()
 
-    /** Dominios de anunciantes bloqueados por el usuario (se bloquean también en la VPN). */
-    val blockedAdDomains: Set<String> get() = blockedAds.filter { Blocklist.looksLikeDomain(it) }.toSet()
+    /** Modo estricto: también aparta fotos "provocativas" (ropa interior, poses), no solo desnudos. */
+    var mediaStrict: Boolean
+        get() = sp.getBoolean("media_strict", false)
+        set(v) = sp.edit().putBoolean("media_strict", v).apply()
+
+    /** Hasta qué fecha (segundos, como MediaStore) ya se revisaron las fotos. */
+    var mediaLastScan: Long
+        get() = sp.getLong("media_last_scan", 0L)
+        set(v) = sp.edit().putLong("media_last_scan", v).apply()
+
+    /** Fotos revisadas y apartadas (contadores para la pantalla). */
+    var mediaChecked: Int
+        get() = sp.getInt("media_checked", 0)
+        set(v) = sp.edit().putInt("media_checked", v).apply()
+
+    var mediaRemoved: Int
+        get() = sp.getInt("media_removed", 0)
+        set(v) = sp.edit().putInt("media_removed", v).apply()
+
+    /** Turno del próximo tema sano que se busca en YouTube. */
+    var healthyIndex: Int
+        get() = sp.getInt("healthy_index", 0)
+        set(v) = sp.edit().putInt("healthy_index", v).apply()
 
     /** Protección en pausa con el PIN (o no hay PIN que la proteja). */
     val isPaused: Boolean get() = System.currentTimeMillis() < unlockedUntil

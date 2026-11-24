@@ -41,4 +41,12 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     buildFeatures { buildConfig = true }
+
+    // El detector de fotos se lee directo del APK: no se debe comprimir.
+    androidResources { noCompress += "tflite" }
+}
+
+dependencies {
+    // Detector de fotos sexuales dentro del teléfono (sin internet).
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
 }

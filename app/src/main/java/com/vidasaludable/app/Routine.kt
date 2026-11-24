@@ -8,23 +8,138 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Calendar
 
 /**
- * Cada 3 horas durante el día (8:00, 11:00, 14:00, 17:00 y 20:00) un aviso con una rutina saludable corta:
- * pausa activa, caminar, agua, descanso de los ojos, respiración. Usa el nombre que la persona escribió
- * en Alimentación. En modo discreto nunca nombra enfermedades.
+ * Rutinas saludables: cepillarse, ejercicio de mañana y de noche, agua, lectura, celular fuera del cuarto…
+ * A la hora de cada una llega un aviso (y la voz, si está encendida) con un botón "Hecho".
+ * También lleva los días limpio: desde cuándo la persona no recae.
+ * Todo se guarda solo en el teléfono.
  */
 object Routine {
-    val HOURS = listOf(8, 11, 14, 17, 20)
-    private const val KEY_ON = "rutina_activa"
-    private const val CHANNEL = "rutina"
 
-    fun enabled(c: Context) = NutritionTips.prefs(c).getBoolean(KEY_ON, true)
-    fun setEnabled(c: Context, on: Boolean) {
-        NutritionTips.prefs(c).edit().putBoolean(KEY_ON, on).apply()
+    data class Item(
+        val id: String,
+        val emoji: String,
+        val title: String,
+        val detail: String,
+        val hour: Int,
+        val minute: Int,
+        val enabled: Boolean = true,
+    ) {
+        val time get() = String.format(java.util.Locale.US, "%d:%02d", hour, minute)
+        fun toJson() = JSONObject().put("id", id).put("emoji", emoji).put("title", title).put("detail", detail)
+            .put("hour", hour).put("minute", minute).put("enabled", enabled)
+    }
+
+    val DEFAULTS = listOf(
+        Item("dientes_am", "🪥", "Cepillarme los dientes", "Dos minutos, con calma. Empieza el día cuidándote.", 6, 30),
+        Item("ejercicio_am", "🏃", "Ejercicio de la mañana", "15 minutos: 20 sentadillas, 10 flexiones, 30 segundos de plancha y estiramientos. Repite 3 veces.", 6, 40),
+        Item("agua_cama", "💧", "Agua y cama tendida", "Un vaso de agua y tender la cama: la primera victoria del día. Aún sin redes.", 7, 0),
+        Item("dientes_almuerzo", "🪥", "Cepillarme después del almuerzo", "Dientes limpios y una pausa de 5 minutos lejos de la pantalla.", 13, 30),
+        Item("pausa_tarde", "🚶", "Pausa activa", "Camina 10 minutos o estira cuello, hombros y espalda. Mira lejos para descansar los ojos.", 16, 0),
+        Item("ejercicio_pm", "🏋️", "Ejercicio de la noche", "20 minutos: caminar rápido, saltar lazo o rutina en casa. El ejercicio baja la ansiedad y las ganas de recaer.", 19, 0),
+        Item("lectura", "📖", "Leer 15 minutos", "Un capítulo de un libro de la sección Lecturas, en papel o sin notificaciones.", 21, 0),
+        Item("dientes_pm", "🪥", "Cepillarme los dientes (noche)", "Dientes, cara lavada y ropa de dormir.", 21, 30),
+        Item("celular_fuera", "📵", "Celular fuera del cuarto", "Deja el celular cargando lejos de la cama. Escribe 3 cosas por las que agradeces hoy.", 21, 45),
+    )
+
+    private const val PREFS = "rutinas"
+    private const val CHANNEL = "rutinas"
+    const val ACTION_DONE = "com.vidasaludable.app.RUTINA_HECHA"
+    const val EXTRA_ID = "id"
+
+    fun sp(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun enabled(c: Context) = sp(c).getBoolean("activas", true)
+    fun setEnabled(c: Context, on: Boolean) { sp(c).edit().putBoolean("activas", on).apply(); schedule(c) }
+
+    var Context.routineVoice: Boolean
+        get() = sp(this).getBoolean("voz", true)
+        set(v) { sp(this).edit().putBoolean("voz", v).apply() }
+
+    fun items(c: Context): List<Item> {
+        val raw = sp(c).getString("lista", null) ?: return DEFAULTS
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                Item(o.getString("id"), o.optString("emoji", "✅"), o.getString("title"), o.optString("detail", ""),
+                    o.getInt("hour"), o.getInt("minute"), o.optBoolean("enabled", true))
+            }.sortedBy { it.hour * 60 + it.minute }
+        } catch (_: Exception) { DEFAULTS }
+    }
+
+    fun save(c: Context, list: List<Item>) {
+        val a = JSONArray(); list.sortedBy { it.hour * 60 + it.minute }.forEach { a.put(it.toJson()) }
+        sp(c).edit().putString("lista", a.toString()).apply()
         schedule(c)
     }
+
+    fun resetDefaults(c: Context) { sp(c).edit().remove("lista").apply(); schedule(c) }
+
+    private fun today() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+
+    fun isDone(c: Context, id: String) = sp(c).getStringSet("hechas_" + today(), emptySet())!!.contains(id)
+
+    fun markDone(c: Context, id: String) {
+        val key = "hechas_" + today()
+        val set = HashSet(sp(c).getStringSet(key, emptySet())!!); set += id
+        val e = sp(c).edit()
+        // Solo se guardan los últimos días.
+        sp(c).all.keys.filter { it.startsWith("hechas_") && it != key && it < "hechas_" + daysAgo(30) }.forEach { e.remove(it) }
+        e.putStringSet(key, set).apply()
+        try { c.getSystemService(NotificationManager::class.java)?.cancel(id.hashCode()) } catch (_: Exception) {}
+    }
+
+    private fun daysAgo(n: Int): String {
+        val cal = Calendar.getInstance(); cal.add(Calendar.DAY_OF_YEAR, -n)
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time)
+    }
+
+    /** Cuántas rutinas activas se hicieron hoy (hechas, total). */
+    fun progress(c: Context): Pair<Int, Int> {
+        val on = items(c).filter { it.enabled }
+        return on.count { isDone(c, it.id) } to on.size
+    }
+
+    /** Días seguidos con al menos la mitad de las rutinas hechas (sin contar hoy si aún no se cumple). */
+    fun streak(c: Context): Int {
+        val on = items(c).filter { it.enabled }
+        if (on.isEmpty()) return 0
+        var n = 0
+        val cal = Calendar.getInstance()
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        for (d in 0 until 30) {
+            val set = sp(c).getStringSet("hechas_" + fmt.format(cal.time), emptySet())!!
+            val ok = on.count { it.id in set } * 2 >= on.size
+            if (ok) n++ else if (d > 0) break
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return n
+    }
+
+    // ---------- Días limpio ----------
+
+    fun cleanSince(c: Context): Long {
+        val v = sp(c).getLong("limpio_desde", 0L)
+        if (v == 0L) { val now = System.currentTimeMillis(); sp(c).edit().putLong("limpio_desde", now).apply(); return now }
+        return v
+    }
+
+    fun cleanDays(c: Context) = ((System.currentTimeMillis() - cleanSince(c)) / 86_400_000L).toInt()
+
+    fun bestDays(c: Context) = maxOf(sp(c).getInt("mejor_racha", 0), cleanDays(c))
+
+    /** La persona recayó: empieza de nuevo, sin culpa. Se guarda la mejor racha. */
+    fun relapse(c: Context) {
+        sp(c).edit().putInt("mejor_racha", bestDays(c)).putLong("limpio_desde", System.currentTimeMillis())
+            .putInt("recaidas", sp(c).getInt("recaidas", 0) + 1).apply()
+    }
+
+    // ---------- Avisos ----------
 
     fun schedule(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java) ?: return
@@ -32,13 +147,14 @@ object Routine {
             c, 7501, Intent(c, RoutineReceiver::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        if (!enabled(c)) { am.cancel(pi); return }
+        val list = items(c).filter { it.enabled }
+        if (!enabled(c) || list.isEmpty()) { am.cancel(pi); return }
         val now = System.currentTimeMillis()
         val next = (0..1).flatMap { d ->
-            HOURS.map { h ->
+            list.map { r ->
                 Calendar.getInstance().apply {
                     add(Calendar.DAY_OF_YEAR, d)
-                    set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                    set(Calendar.HOUR_OF_DAY, r.hour); set(Calendar.MINUTE, r.minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                 }.timeInMillis
             }
         }.filter { it > now + 5_000 }.minOrNull() ?: return
@@ -49,69 +165,57 @@ object Routine {
         }
     }
 
-    /** El texto de la rutina para esta hora (título, texto). */
-    fun forNow(c: Context, cal: Calendar = Calendar.getInstance()): Pair<String, String> {
-        val p = NutritionTips.prefs(c)
-        val name = p.getString("nombre", "")?.trim().orEmpty()
-        val hi = if (name.isNotEmpty()) "$name, " else ""
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val day = cal.get(Calendar.DAY_OF_YEAR)
-        val sugar = p.getBoolean("diabetes", false) || p.getBoolean("prediabetes", false)
-        val disc = NutritionTips.discreet(c)
-        val water = String.format(java.util.Locale("es"), "%.1f", NutritionTips.waterLiters(c))
-
-        val pool: List<Pair<String, String>> = when (hour) {
-            in 6..9 -> listOf(
-                "☀️ Empieza con energía" to "${hi}antes de mirar el celular, toma un vaso de agua y estira brazos y espalda 1 minuto.",
-                "🧘 Respira" to "${hi}haz 5 respiraciones profundas: 4 segundos tomando aire, 6 soltándolo. Luego planea tu día.",
-            )
-            in 10..12 -> listOf(
-                "🙆 Pausa activa" to "${hi}te recomiendo una pausa activa de 3 minutos: gira el cuello despacio, sube y baja los hombros 10 veces y estira las muñecas. Se puede en la oficina.",
-                "👀 Descansa los ojos" to "${hi}mira algo a más de 6 metros durante 20 segundos y parpadea varias veces. Tus ojos llevan horas en la pantalla.",
-                "💧 Agua" to "${hi}ya van tres horas: tómate un vaso de agua. La meta de hoy son unos $water litros.",
-            )
-            in 13..15 -> listOf(
-                "🚶 Camina un poco" to "${hi}después del almuerzo camina 10 minutos, aunque sea por el pasillo o la escalera." +
-                    if (sugar) (if (disc) " Te ayuda a cuidarte." else " Ayuda a bajar el azúcar.") else "",
-                "🙆 Pausa activa" to "${hi}ponte de pie, estira los brazos hacia arriba, toca la punta de los pies y haz 10 sentadillas suaves.",
-                "🪑 Postura" to "${hi}revisa cómo estás sentado: espalda apoyada, pies en el piso y la pantalla a la altura de los ojos.",
-            )
-            in 16..18 -> listOf(
-                "🙆 Pausa activa" to "${hi}llevas varias horas: levántate, estira la espalda y camina 5 minutos. Vuelves con la mente más clara.",
-                "🍎 Antojo de la tarde" to "${hi}si te da hambre, que sea fruta, yogur o maní. Y un vaso de agua primero.",
-                "👀 Descansa los ojos" to "${hi}cierra los ojos 30 segundos y luego mira lejos. Suelta el celular un momento.",
-            )
-            else -> listOf(
-                "🌙 Prepárate para dormir" to "${hi}empieza a bajar el ritmo: luz suave, nada de pantallas una hora antes de dormir y una cena ligera.",
-                "📖 Desconéctate" to "${hi}deja el celular cargando lejos de la cama y lee, conversa o estira 5 minutos.",
-            )
-        }
-        return pool[day % pool.size]
+    /** Rutina que toca ahora (en los últimos 2 minutos). */
+    fun dueNow(c: Context): Item? {
+        val cal = Calendar.getInstance()
+        val m = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return items(c).filter { it.enabled }.firstOrNull { val t = it.hour * 60 + it.minute; m - t in 0..2 }
     }
 
-    fun notifyNow(c: Context) {
-        val (title, text) = forNow(c)
+    /** Próxima rutina de hoy que falta. */
+    fun nextToday(c: Context): Item? {
+        val cal = Calendar.getInstance()
+        val m = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        return items(c).filter { it.enabled && !isDone(c, it.id) }.firstOrNull { it.hour * 60 + it.minute >= m }
+    }
+
+    fun notify(c: Context, r: Item) {
         val nm = c.getSystemService(NotificationManager::class.java) ?: return
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Rutina saludable cada 3 horas", NotificationManager.IMPORTANCE_DEFAULT))
-        val pi = PendingIntent.getActivity(
-            c, 7502, Intent(c, NutritionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
-        )
-        nm.notify(7503, Notification.Builder(c, CHANNEL)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Rutinas saludables", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(c, 7502, Intent(c, RoutinesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE)
+        val done = PendingIntent.getBroadcast(c, r.id.hashCode(),
+            Intent(c, RoutineReceiver::class.java).setAction(ACTION_DONE).putExtra(EXTRA_ID, r.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val name = Prefs(c).userName
+        val text = (if (name.isNotBlank()) "$name, " else "") + r.detail.replaceFirstChar { if (name.isNotBlank()) it.lowercaseChar() else it }
+        nm.notify(r.id.hashCode(), Notification.Builder(c, CHANNEL)
             .setSmallIcon(R.drawable.ic_shield)
-            .setContentTitle(title)
+            .setContentTitle("${r.emoji} ${r.title}")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setContentIntent(pi)
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(null, "✓ Hecho", done).build())
             .setAutoCancel(true)
             .build())
+        if (c.routineVoice) {
+            val audio = c.getSystemService(android.media.AudioManager::class.java)
+            val quiet = audio != null && (audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL ||
+                audio.mode == android.media.AudioManager.MODE_IN_CALL || audio.mode == android.media.AudioManager.MODE_IN_COMMUNICATION)
+            if (!quiet) HomeVoice.say(c, (if (name.isNotBlank()) "$name, " else "") + "es hora de: ${r.title}. ${r.detail}")
+        }
     }
 }
 
 class RoutineReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val c = context.applicationContext
+        if (intent.action == Routine.ACTION_DONE) {
+            intent.getStringExtra(Routine.EXTRA_ID)?.let { Routine.markDone(c, it) }
+            return
+        }
         Routine.schedule(c)
         if (!Routine.enabled(c)) return
-        try { Routine.notifyNow(c) } catch (_: Exception) {}
+        try { Routine.dueNow(c)?.let { if (!Routine.isDone(c, it.id)) Routine.notify(c, it) } } catch (_: Exception) {}
     }
 }

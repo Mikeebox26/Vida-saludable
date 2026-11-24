@@ -128,15 +128,24 @@ class MainActivity : Activity() {
 
         agendaCard()
 
-        // Alimentación
-        val food = card()
-        food.addView(cardHeader("🥗", "Alimentación", null))
-        food.addView(label(
-            "Consejos según tu edad, peso y enfermedades tuyas o de tu familia (azúcar, presión, colesterol…).",
+        // Rutinas saludables
+        val routines = card()
+        val (doneR, totalR) = Routine.progress(this)
+        routines.addView(cardHeader("🌱", "Rutinas saludables", if (Routine.enabled(this)) true else null))
+        routines.addView(label(
+            "Días limpio: ${Routine.cleanDays(this)} · Hoy: $doneR de $totalR rutinas. Cepillarte, ejercicio en la mañana y en la noche, leer y dejar el celular fuera del cuarto, con aviso a la hora.",
             14f, Ui.MUTED,
         ).apply { setPadding(0, dp(8), 0, 0) })
-        food.addView(primaryButton("Ver consejos de alimentación") { startActivity(Intent(this, NutritionActivity::class.java)) })
-        content.addView(food)
+        routines.addView(primaryButton("Ver mis rutinas") { startActivity(Intent(this, RoutinesActivity::class.java)) })
+        content.addView(routines)
+
+        // Lecturas
+        val books = card()
+        books.addView(cardHeader("📚", "Lecturas que ayudan", null))
+        books.addView(label("Libros de psicología para entender la adicción y salir de ella, y canales de YouTube que sí valen la pena.",
+            14f, Ui.MUTED).apply { setPadding(0, dp(8), 0, 0) })
+        books.addView(primaryButton("Ver lecturas") { startActivity(Intent(this, ReadingsActivity::class.java)) })
+        content.addView(books)
 
         // Pantalla de inicio con iconos grises
         val home = card()
