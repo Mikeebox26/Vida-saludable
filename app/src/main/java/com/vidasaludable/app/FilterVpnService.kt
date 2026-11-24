@@ -32,6 +32,7 @@ class FilterVpnService : VpnService() {
     private val prefs by lazy { Prefs(this) }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        try { MediaGuard.start(this) } catch (_: Exception) {}
         if (intent?.action == ACTION_STOP) {
             stopFilter()
             stopSelf()
@@ -92,8 +93,6 @@ class FilterVpnService : VpnService() {
             val resp: ByteArray? = when {
                 Blocklist.isBlocked(q.name) -> Dns.nxdomain(q)
                 Usage.isResearchMode(prefs) && Blocklist.isEntertainment(q.name) -> Dns.nxdomain(q)
-                prefs.blockAds && Blocklist.isAdServer(q.name) -> Dns.nxdomain(q)
-                Blocklist.isUserBlocked(q.name, prefs.blockedAdDomains) -> Dns.nxdomain(q)
                 else -> {
                     val target = Blocklist.safeSearchTarget(q.name)
                     if (target == null) {

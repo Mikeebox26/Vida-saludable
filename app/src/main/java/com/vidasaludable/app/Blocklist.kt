@@ -17,6 +17,9 @@ object Blocklist {
         "pornpics.com", "sxyprn.com", "noodlemagazine.com", "porndig.com", "tnaflix.com",
         "4tube.com", "porntube.com", "slutload.com", "drtuber.com", "sunporno.com", "fuq.com",
         "ixxx.com", "lobstertube.com", "pornone.com", "javhd.com", "javlibrary.com", "missav.com",
+        "bangbros.com", "realitykings.com", "naughtyamerica.com", "mofos.com", "teamskeet.com", "hclips.com",
+        "hotmovs.com", "upornia.com", "nuvid.com", "anysex.com", "fapster.xxx", "redgifs.com", "e621.net",
+        "gelbooru.com", "danbooru.donmai.us", "sankakucomplex.com", "hentaigasm.com", "hitomi.la", "luscious.net",
         // Citas y "chat de amor".
         "tinder.com", "gotinder.com", "bumble.com", "badoo.com", "tantanapp.com", "hily.com", "lovoo.com",
         "skout.com", "tagged.com", "meetic.com", "okcupid.com", "pof.com", "plentyoffish.com", "zoosk.com",
@@ -42,7 +45,7 @@ object Blocklist {
         "porn", "xxx", "hentai", "xvideo", "xnxx", "xhamster", "redtube", "youporn", "onlyfans",
         "chaturbate", "brazzers", "stripchat", "bongacam", "livejasmin", "camsoda", "nsfw",
         "spankbang", "eporner", "fapello", "rule34", "nhentai", "hanime", "sexcam", "camgirl",
-        "milf", "nudes", "escort",
+        "milf", "nudes", "escort", "hentai", "xvideos", "onlyfan", "nsfw", "camgirl", "sexcam", "stripchat",
     )
 
     fun isBlocked(host: String): Boolean {
@@ -71,60 +74,6 @@ object Blocklist {
         "steampowered.com", "epicgames.com", "chess.com", "lichess.org",
     )
 
-    /** Servidores de anuncios de apps y juegos. Los anuncios dentro de los videos de YouTube no se pueden bloquear por aquí. */
-    private val adServers = setOf(
-        "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
-        "googletagservices.com", "pagead2.googlesyndication.com", "admob.com", "googleads.g.doubleclick.net",
-        "unityads.unity3d.com", "applovin.com", "applvn.com", "vungle.com", "ironsrc.com", "ironsrc.mobi",
-        "supersonicads.com", "adcolony.com", "chartboost.com", "inmobi.com", "mopub.com", "tapjoy.com",
-        "startappservice.com", "adnxs.com", "criteo.com", "taboola.com", "outbrain.com", "pangle.io",
-        "pangleglobal.com", "mintegral.com", "mintegral.net", "rayjump.com", "bigoad.com", "yandexadexchange.net",
-        "ads.tiktok.com", "ads-api.tiktok.com", "an.facebook.com", "ads.youtube.com",
-        // Más redes de anuncios dentro de apps y juegos.
-        "amazon-adsystem.com", "aax.amazon-adsystem.com", "smaato.net", "fyber.com", "inner-active.mobi",
-        "appnext.com", "moloco.com", "adsmoloco.com", "bidmachine.io", "liftoff.io", "liftoff-creatives.io",
-        "pubmatic.com", "rubiconproject.com", "openx.net", "adsrvr.org", "media.net", "yieldmo.com",
-        "mtgglobals.com", "mobvista.com", "adcolony.xyz", "supersonic.com", "is.com", "kidoz.net",
-        "ogury.io", "presage.io", "hyprmx.com", "verve.com", "pubnative.net", "chartboost.cn",
-        "ads.linkedin.com", "ads.pinterest.com", "ads-twitter.com", "ads.yahoo.com", "adserver.yahoo.com",
-        "admob-cdn.com", "googleads4.g.doubleclick.net", "tpc.googlesyndication.com", "an.yandex.ru",
-        "adfox.ru", "propellerads.com", "popads.net", "popcash.net", "exoclick.com", "juicyads.com",
-        "trafficjunky.net", "adsterra.com", "hilltopads.net", "clickadu.com", "mgid.com", "revcontent.com",
-    )
-
-    fun isAdServer(host: String): Boolean = matchesAny(host, adServers) || isPopup(host)
-
-    /** Redes que abren páginas emergentes, "popunders", redirecciones y avisos falsos de notificaciones. */
-    private val popupServers = setOf(
-        "propellerads.com", "propellerclick.com", "onclickads.net", "onclkds.com", "onclickalgo.com", "onclickperformance.com",
-        "popads.net", "popcash.net", "popmyads.com", "popunder.net", "poptm.com", "adcash.com", "admaven.com",
-        "ad-maven.com", "monetag.com", "galaksion.com", "clickadu.com", "hilltopads.net", "adsterra.com",
-        "adsterratech.com", "highperformanceformat.com", "profitablegatecpm.com", "zeropark.com", "trafficstars.com",
-        "tsyndicate.com", "realsrv.com", "exoclick.com", "exosrv.com", "juicyads.com", "trafficjunky.net",
-        "richpush.co", "pushame.com", "push.house", "evadav.com", "megapu.sh", "pushground.com", "notix.io",
-        "a-ads.com", "bebi.com", "adxpansion.com", "plugrush.com", "clickaine.com", "rtbpop.com", "adspyglass.com",
-        "dolohen.com", "whitepark.biz", "bestoffersdirect.com", "go.oclasrv.com", "oclasrv.com", "ohrdsplu.com",
-        "pemsrv.com", "displayvertising.com", "acint.net", "ad.plus", "aclib.net", "acscdn.com", "lnkfrm.com",
-    )
-    /** Palabras en el dominio que casi siempre son ventanas emergentes o redirecciones de anuncios. */
-    private val popupHostWords = listOf("popunder", "popads", "popcash", "onclick", "clickadu", "adsterra", "propeller", "pushnotif")
-
-    fun isPopup(host: String): Boolean {
-        val h = host.lowercase().trimEnd('.')
-        return matchesAny(h, popupServers) || popupHostWords.any { h.contains(it) }
-    }
-
-    private val DOMAIN_RE = Regex("^([a-z0-9-]+\\.)+[a-z]{2,}$")
-    fun looksLikeDomain(t: String) = DOMAIN_RE.matches(t)
-
-    /** Saca un dominio de un texto de anuncio ("www.ejemplo.com/oferta" -> "ejemplo.com"). */
-    fun domainIn(text: String): String? {
-        val m = Regex("([a-z0-9-]+\\.)+(com|net|org|co|app|io|me|info|xyz|club|online|site|shop|store|live|vip|top|mx|es|ar|pe|cl|br)\\b").find(text.lowercase()) ?: return null
-        return m.value.removePrefix("www.").removePrefix("m.")
-    }
-
-    fun isUserBlocked(host: String, set: Set<String>) = set.isNotEmpty() && matchesAny(host, set)
-
     private fun matchesAny(host: String, set: Set<String>): Boolean {
         var d = host.lowercase().trimEnd('.')
         while (true) {
@@ -134,7 +83,6 @@ object Blocklist {
             d = d.substring(i + 1)
         }
     }
-
     /** Palabras de entretenimiento: en modo investigación no se pueden buscar ni abrir en el navegador. */
     val ENTERTAINMENT_WORDS = listOf(
         "youtube", "instagram", "tiktok", "facebook", "netflix", "twitch", "reddit", "twitter", "snapchat",
@@ -174,11 +122,15 @@ object Blocklist {
         }
     }
 
-    /** Revisa una URL (texto de la barra de direcciones). */
+    /**
+     * Revisa una URL o lo que se escribió en la barra de direcciones: dominio prohibido o una búsqueda
+     * sexual (ExplicitText entiende trucos como p0rn, s e x o, %20…).
+     */
     fun isBlockedUrl(url: String, userKeywords: List<String>): Boolean {
-        val u = url.lowercase()
+        val u = url.lowercase().trim()
         val host = u.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':')
         if (host.contains('.') && !host.contains(' ') && isBlocked(host)) return true
-        return userKeywords.any { u.contains(it) }
+        val looksLikeUrl = u.contains("://") || (host.contains('.') && !u.contains(' '))
+        return ExplicitText.isExplicit(if (looksLikeUrl) ExplicitText.searchPartOfUrl(u) else u, userKeywords)
     }
 }

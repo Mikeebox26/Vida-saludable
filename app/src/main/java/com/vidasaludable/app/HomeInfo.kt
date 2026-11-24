@@ -8,16 +8,20 @@ import java.util.Calendar
 
 /**
  * Información para los widgets de la pantalla de inicio: clima, vasos de agua y la voz.
- * Los consejos de alimentación vienen de NutritionTips. Todo se calcula en el teléfono. Solo el clima sale a internet
+ * Las rutinas vienen de Routine. Todo se calcula en el teléfono. Solo el clima sale a internet
  * (Open-Meteo, sin cuenta), con una ubicación redondeada a unos 10 km.
  */
 object HomeInfo {
 
     // ---------- Agua ----------
 
-    /** Meta de vasos (250 ml) de hoy: la calcula Alimentación según el peso y el calor. */
-    fun glassesGoal(c: Context, w: Weather?): Int =
-        Math.round(NutritionTips.waterLiters(c, w?.max?.toDouble()) * 4).toInt().coerceIn(4, 20)
+    /** Meta de vasos (250 ml) de hoy: 8, y más si hace calor. */
+    fun glassesGoal(c: Context, w: Weather?): Int = when {
+        w == null -> 8
+        w.max >= 30 -> 11
+        w.max >= 28 -> 10
+        else -> 8
+    }
 
     private fun today() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
 
@@ -109,7 +113,7 @@ object HomeInfo {
 
     // ---------- Voz: solo a media mañana, mediodía y media tarde ----------
 
-    /** Horas de la voz (hora, minuto). Alimentación responde solo cerca de estas horas. */
+    /** Horas de la voz (hora, minuto). */
     val VOICE_TIMES = listOf(10 to 0, 12 to 30, 16 to 0)
 
     var Context.voiceOn: Boolean
@@ -139,6 +143,17 @@ object HomeInfo {
         }
     }
 
+    /** Frase de rutinas para la voz: cuántas van y cuál sigue. */
+    fun routineSpeech(c: Context): String {
+        val (done, total) = Routine.progress(c)
+        val next = Routine.nextToday(c)
+        val sb = StringBuilder()
+        sb.append("Llevas ${Routine.cleanDays(c)} días limpio. Hoy has hecho $done de $total rutinas. ")
+        if (next != null) sb.append("La próxima es a las ${next.time}: ${next.title}. ")
+        sb.append("Toma un vaso de agua.")
+        return sb.toString()
+    }
+
     /** Frase del clima para la voz. */
     fun weatherSpeech(w: Weather?): String {
         if (w == null || System.currentTimeMillis() - w.at > 6 * 3_600_000L) return ""
@@ -149,7 +164,7 @@ object HomeInfo {
 }
 
 /**
- * A las 10:00, 12:30 y 16:00 la voz da el consejo del momento: clima, alimentación, agua y agenda.
+ * A las 10:00, 12:30 y 16:00 la voz da el resumen del momento: clima, agua, próxima rutina y agenda.
  * No habla si el teléfono está en silencio o en una llamada.
  */
 class HomeVoiceReceiver : android.content.BroadcastReceiver() {
@@ -157,7 +172,6 @@ class HomeVoiceReceiver : android.content.BroadcastReceiver() {
         val c = context.applicationContext
         HomeInfo.scheduleVoice(c)
         with(HomeInfo) { if (!c.voiceOn) return }
-        if (!NutritionTips.enabledOnHome(c)) return
         val audio = c.getSystemService(android.media.AudioManager::class.java)
         if (audio != null && (audio.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL ||
                 audio.mode == android.media.AudioManager.MODE_IN_CALL ||
@@ -167,8 +181,7 @@ class HomeVoiceReceiver : android.content.BroadcastReceiver() {
             try {
                 var w = HomeInfo.cachedWeather(c)
                 if (!HomeInfo.weatherIsFresh(c)) w = HomeInfo.fetchWeather(c) ?: w
-                val rain = w?.let { it.rain >= 50 }
-                val tip = NutritionTips.voiceMoment(c, w?.temp?.toDouble(), rain) ?: return@Thread
+                val tip = HomeInfo.routineSpeech(c)
                 val now = System.currentTimeMillis()
                 val next = if (Prefs(c).agendaEnabled) Agenda.today(c).firstOrNull { it.begin > now } else null
                 val fmt = android.text.format.DateFormat.getTimeFormat(c)

@@ -16,6 +16,22 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      # Detector de fotos sexuales: nsfw_model de GantMan (MobileNet V2, licencia MIT). No se guarda en el repo por su tamaño.
+      - name: Guardar el detector entre compilaciones
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/nsfw.tflite
+          key: nsfw-mobilenet-v2-140-224-1.1.0
+      - name: Descargar el detector de fotos
+        run: |
+          f=app/src/main/assets/nsfw.tflite
+          sum=6d9271fd927ef46328e8168babeaf4169abed8f5808d79383f448f90c67f36d4
+          if [ ! -f "$f" ] || ! echo "$sum  $f" | sha256sum -c -; then
+            mkdir -p app/src/main/assets
+            curl -sSL --retry 4 -o /tmp/nsfw.zip https://github.com/GantMan/nsfw_model/releases/download/1.1.0/nsfw_mobilenet_v2_140_224.zip
+            unzip -p /tmp/nsfw.zip mobilenet_v2_140_224/saved_model.tflite > "$f"
+            echo "$sum  $f" | sha256sum -c -
+          fi
       - name: Compilar APK
         run: ./gradlew --no-daemon assembleDebug
       - name: Publicar APK

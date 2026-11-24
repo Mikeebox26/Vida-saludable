@@ -285,14 +285,18 @@ class LauncherActivity : Activity() {
             (if (drunk >= goal) "¡Meta cumplida! $drunk de $goal vasos." else "$drunk de $goal vasos (250 ml)") + "\n$drops",
             action = "+ 1 vaso" to { HomeInfo.addGlass(this); renderWidgets() }))
 
-        // Consejo de alimentación según la hora
-        if (NutritionTips.enabledOnHome(this)) {
-            val tip = NutritionTips.now(this, w?.temp?.toDouble(), w?.let { it.rain >= 50 })
-            widgets.addView(widget(tip.emoji, tip.title, tip.text,
-                onClick = { showTip(tip) },
+        // Rutinas saludables de hoy
+        run {
+            val (done, total) = Routine.progress(this)
+            val lines = Routine.items(this).filter { it.enabled }.joinToString("\n") {
+                (if (Routine.isDone(this, it.id)) "✓ " else "○ ") + "${it.time}  ${it.title}"
+            }
+            widgets.addView(widget("🌱", "Rutinas · ${Routine.cleanDays(this)} días limpio · $done/$total",
+                lines.ifEmpty { "Toca para crear tus rutinas." },
+                onClick = { startActivity(Intent(this, RoutinesActivity::class.java)) },
                 action = (if (voiceOn) "🔊" else "🔇") to {
                     voiceOn = !voiceOn
-                    if (voiceOn) { HomeInfo.scheduleVoice(this); HomeVoice.say(this, HomeInfo.weatherSpeech(weather) + tip.speech) }
+                    if (voiceOn) { HomeInfo.scheduleVoice(this); HomeVoice.say(this, HomeInfo.weatherSpeech(weather) + HomeInfo.routineSpeech(this)) }
                     else HomeVoice.stop()
                     Toast.makeText(this, if (voiceOn) "Voz a las 10:00, 12:30 y 16:00" else "Voz apagada", Toast.LENGTH_SHORT).show()
                     renderWidgets()
@@ -306,20 +310,6 @@ class LauncherActivity : Activity() {
                 onClick = { startActivity(Intent(this, MainActivity::class.java)) }))
         }
         pager.post { goToPage(page, smooth = false) }
-    }
-
-    /** Al tocar el consejo: la receta completa (o la pantalla de Alimentación). */
-    private fun showTip(tip: NutritionTips.Tip) {
-        val r = tip.recipe
-        if (r == null) { startActivity(Intent(this, NutritionActivity::class.java)); return }
-        val msg = "⏱ ${r.minutes} min\n\nIngredientes\n" + r.ingredients.joinToString("\n") { "• $it" } +
-            "\n\nPreparación\n" + r.steps.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString("\n")
-        AlertDialog.Builder(this)
-            .setTitle("${r.emoji} ${r.name}")
-            .setMessage(msg)
-            .setPositiveButton("Listo", null)
-            .setNeutralButton("Alimentación") { _, _ -> startActivity(Intent(this, NutritionActivity::class.java)) }
-            .show()
     }
 
     // ---------- Clima y ubicación aproximada ----------

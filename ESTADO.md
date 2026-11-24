@@ -7,7 +7,7 @@
 ## Qué hace hoy
 - Inicio con tarjetas: Filtros, Uso del tiempo, Agenda con alarma.
 - Filtro DNS (VpnService solo DNS, upstream CleanBrowsing Family, SafeSearch/YouTube restringido; bloquea adultos, citas, préstamos, DoH). Solo se apaga con PIN.
-- Guardián (AccessibilityService): cierra incógnito, bloquea URLs/palabras, salta anuncios sugestivos y de préstamos en YouTube/FB/IG/TikTok, bloquea apps de citas y préstamos, protege Ajustes con PIN. Bancos nunca: solo ve su nombre.
+- Guardián (AccessibilityService): cierra incógnito, bloquea URLs/palabras, borra búsquedas sexuales al escribirlas y cierra páginas/listas con títulos sexuales (ExplicitText), cierra YouTube Shorts, bloquea apps de citas y préstamos, protege Ajustes con PIN. Bancos nunca: solo ve su nombre.
 - Uso del tiempo: % y tiempo por app, límite diario (subir pide PIN). Al agotarse o a mano: modo investigación hasta medianoche (permitidos: navegador sin entretenimiento, llamadas, mensajes/WhatsApp, bancos, mapas — elección de Mateo).
 - Bloqueo: HOME inmediato + pantalla gris con frases + killBackgroundProcesses; revisión cada 3 s en modo investigación.
 - Control total opcional (device owner vía `adb shell dpm set-device-owner com.vidasaludable.app/.AdminReceiver`, requiere quitar cuentas): apps suspendidas grises con candado, Chrome sin incógnito, VPN fija, sin desinstalar, lock task en alarma. Se quita con PIN.
@@ -18,8 +18,13 @@
 
 - Capa gris (v0.2.21+): las apps bloqueadas se tapan con una capa de accesibilidad que no deja tocar nada (sin ADB ni quitar cuentas).
 - Modo investigación al activarse: reinicia el túnel VPN (borra caché DNS), cierra apps de entretenimiento y bloquea palabras de entretenimiento en la URL.
-- Anuncios: YouTube toca "Saltar" en cualquier anuncio; servidores de publicidad bloqueados por DNS (apps y juegos). Botón flotante "Bloquear este anuncio" en YouTube/FB/IG/TikTok: guarda anunciante y dominio, se salta siempre y el dominio se bloquea en la VPN. Lista en Filtros > Anuncios bloqueados.
-- Límite: anuncios de YouTube sin botón "Saltar" no se pueden quitar; un anuncio ya bloqueado se esquiva con Atrás.
+- Anuncios: función QUITADA por completo (v0.2.8x, pedido de Mateo): ya no se saltan, tapan ni bloquean anuncios ni servidores de publicidad.
+
+## Protección reforzada (2026-11-24)
+- ExplicitText.kt: detector de búsquedas/títulos sexuales. Normaliza tildes, letras de otros alfabetos, leetspeak (p0rn, $exo), letras separadas (p o r n), repetidas (pooorn) y %20/+. Niveles: raíces (porn, xvideos, stepsis…), palabras solas (follando, nudes…), combinaciones (palabra sexual + video/persona/adjetivo), frases y nombres de actrices. Buscar ayuda ("dejar el porno") se permite si solo hay palabras generales. Probado con 50 búsquedas trampa y 35 normales (prueba fuera del repo).
+- Se aplica a: barra de direcciones, lo que se escribe en buscadores de navegadores, YouTube, redes, Google y tiendas (se borra), y títulos en pantalla (2+ títulos sexuales = Atrás; en juegos 1).
+- MediaGuard.kt + NsfwModel.kt: fotos nuevas de WhatsApp/WhatsApp Business/Telegram (MediaStore + estados) se revisan con nsfw_model de GantMan (MobileNet V2, MIT, 24 MB, se descarga en CI con sha256, no está en git). Si es porno/hentai (modo estricto: también "provocativo"): con "Acceso a todos los archivos" se mueve a cuarentena privada (7 días, devolver con PIN); sin él, aviso + ventana de Android para borrar. No detecta gore (no hay modelo confiable en el teléfono), no lee chats, no reporta a WhatsApp (manual).
+- YouTube sano: Shorts bloqueados (apagar pide PIN) y al cerrarlos se busca un tema sano; "Lo que sí quiero ver" usa HealthyVideos.TOPICS si el usuario no tiene temas; canales educativos en Lecturas.
 
 ## Problema abierto
 Mateo reporta (v0.2.16) que las apps "siguen abriéndose normal". No verificado aún: ¿instaló 0.2.16?, ¿guardián activo tras actualizar?, ¿modo investigación activo?, ¿activó control total? Restricted settings se resolvió con ADB `appops set ... ACCESS_RESTRICTED_SETTINGS allow`.
@@ -30,8 +35,8 @@ Detox digital y dejar porno/adicción al celular: que sea muy difícil saltarse 
 ## Regla de trabajo
 Antes de cada tarea nueva, analizar el código de la versión actual (main y última Release) y escribir la causa probable antes de programar.
 
-## Alimentación
-- NutritionActivity: perfil (edad, peso, estatura, sexo, enfermedades propias y familiares) → IMC, agua y consejos. Tarjeta "Tu privacidad": mostrar en inicio/voz, modo discreto (no nombra enfermedades), borrar datos.
-- Datos ocultos tras guardarlos; verlos o editarlos pide PIN y se ocultan al salir. Routine.kt: aviso de rutina saludable a las 8, 11, 14, 17 y 20 h con el nombre.
-- NutritionTips.kt: consejos y recetas según la hora, el clima y el perfil para el inicio y la voz (10:00, 12:30, 16:00). Solo local, allowBackup=false.
-- Pantalla de inicio (LauncherActivity + HomeInfo.kt): reloj, búsqueda de Google y widgets propios sin anuncios (widgets pequeños arriba, uno por página, deslizando a los lados con puntos; abajo las 8 apps más usadas de 7 días y la fila fija; apps se abren con LauncherApps y si el teléfono no deja abrir sale un aviso: clima y lluvia de Open-Meteo con ubicación redondeada a ~10 km, vasos de agua con botón +1, consejo/receta de NutritionTips según la hora, agenda de hoy). Fila fija abajo (teléfono, mensajes, navegador, cámara). Deslizar hacia arriba abre el cajón de apps con buscador; bloqueadas grises con candado. Voz (HomeVoiceReceiver) a las 10:00, 12:30 y 16:00 con clima + consejo + agua + próximo evento; no habla en silencio ni en llamada; 🔊/🔇 en el widget.
+## Rutinas saludables y lecturas (reemplazan Alimentación, 2026-11-24)
+- Routine.kt + RoutinesActivity: rutinas editables con hora (dientes mañana/almuerzo/noche, ejercicio mañana y noche, agua, pausa activa, leer, celular fuera del cuarto). Aviso con botón "✓ Hecho" y voz. Días limpio, mejor racha, botón "Recaí" y plan de emergencia de 10 minutos.
+- ReadingsActivity: 8 libros reales con enlace a editorial/librería (Generación dopamina, Your Brain on Porn, Hábitos atómicos, El poder de los hábitos, Cómo hacer que te pasen cosas buenas, Minimalismo digital, Irresistible, El hombre en busca de sentido) y canales educativos de YouTube (como búsqueda).
+- NutritionActivity y NutritionTips se borraron.
+- Pantalla de inicio (LauncherActivity + HomeInfo.kt): reloj, búsqueda de Google y widgets propios sin anuncios (widgets pequeños arriba, uno por página, deslizando a los lados con puntos; abajo las 8 apps más usadas de 7 días y la fila fija; apps se abren con LauncherApps y si el teléfono no deja abrir sale un aviso: clima y lluvia de Open-Meteo con ubicación redondeada a ~10 km, vasos de agua con botón +1, rutinas de hoy con días limpio, agenda de hoy). Fila fija abajo (teléfono, mensajes, navegador, cámara). Deslizar hacia arriba abre el cajón de apps con buscador; bloqueadas grises con candado. Voz (HomeVoiceReceiver) a las 10:00, 12:30 y 16:00 con clima + días limpio + próxima rutina + próximo evento; no habla en silencio ni en llamada; 🔊/🔇 en el widget.

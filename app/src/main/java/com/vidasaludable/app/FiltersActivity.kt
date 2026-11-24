@@ -55,7 +55,12 @@ class FiltersActivity : Activity() {
     override fun onResume() {
         super.onResume()
         Thread { try { Owner.sync(this) } catch (_: Exception) {} }.start()
+        if (prefs.mediaGuard) MediaGuard.start(this)
         render()
+        if (intent?.getBooleanExtra(MediaGuard.EXTRA_DELETE_PENDING, false) == true) {
+            intent.removeExtra(MediaGuard.EXTRA_DELETE_PENDING)
+            deletePending()
+        }
     }
 
     private fun render() {
@@ -195,8 +200,10 @@ class FiltersActivity : Activity() {
 
         // 5. Palabras prohibidas (se guardan ocultas: nunca se muestran en pantalla)
         step("5", "Palabras prohibidas", null,
-            "Si una dirección, búsqueda o anuncio contiene alguna de estas palabras, el guardián lo cierra. " +
-                "Por tu tranquilidad, las palabras guardadas no se muestran: solo puedes agregar nuevas.") {
+            "La app ya trae cientos de palabras, frases, títulos y nombres de videos sexuales, y entiende trucos como p0rn, s e x o, " +
+                "letras repetidas o en otros idiomas. Si lo escribes en un buscador (Google, YouTube, TikTok, la tienda…) se borra al instante, " +
+                "y si una página o lista de videos muestra esos títulos, se cierra. Buscar ayuda para dejarlo sí se permite. " +
+                "Aquí puedes agregar palabras tuyas; por tu tranquilidad no se muestran.") {
             add(label("🔒 Tienes ${prefs.keywords.size} palabras guardadas.", 14f, Ui.TEXT, bold = true).apply { setPadding(0, dp(10), 0, 0) })
             val field = EditText(this@FiltersActivity).apply {
                 hint = "Escribe palabras nuevas, separadas por comas"
@@ -310,39 +317,92 @@ class FiltersActivity : Activity() {
             }
         }
 
-        // Anuncios bloqueados con el botón "Bloquear este anuncio"
-        step("6", "Anuncios bloqueados", null,
-            "Cuando veas un anuncio en YouTube, Facebook, Instagram o TikTok aparece arriba un botón rojo 🚫. " +
-                "Ese anuncio se tapa siempre solo en su recuadro (imagen o video), se le dice a la app \"No me interesa\" " +
-                "y su página se bloquea en todo el teléfono.") {
-            val list = prefs.blockedAds
-            add(label(if (list.isEmpty()) "Aún no has bloqueado anuncios." else "🔒 Has bloqueado ${list.size} anuncios (la lista no se muestra).", 13f, Ui.MUTED))
+        // 6. Fotos sexuales en WhatsApp
+        step("6", "Fotos sexuales en WhatsApp", if (prefs.mediaGuard && MediaGuard.canRead(this)) true else null,
+            "Cuando llega una foto a WhatsApp, WhatsApp Business o Telegram, el teléfono la revisa (sin internet, nada sale del celular). " +
+                "Si es pornografía, se quita de WhatsApp antes de que la abras y queda en una cuarentena que no se puede ver. " +
+                "En el chat queda la burbuja, pero la foto ya no abre. Reportar a quien la envió se hace a mano en WhatsApp.") {
+            if (!NsfwModel.available(this@FiltersActivity)) {
+                add(label("⚠️ Esta versión no trae el detector de fotos. Actualiza la app.", 13f, Ui.AMBER, bold = true))
+            }
             add(Switch(this@FiltersActivity).apply {
-                text = "Tapar también los anuncios que no he bloqueado (YouTube, Facebook, Instagram, TikTok)"
-                isChecked = prefs.coverAllAds
+                text = "Revisar las fotos que llegan"
+                isChecked = prefs.mediaGuard
                 setOnCheckedChangeListener { b, on ->
                     if (!on && locked) { b.isChecked = true; toast("Pausa la protección con tu PIN para apagarlo"); return@setOnCheckedChangeListener }
-                    prefs.coverAllAds = on
+                    prefs.mediaGuard = on
+                    if (on) {
+                        if (!MediaGuard.canRead(this@FiltersActivity)) requestPermissions(arrayOf(MediaGuard.readPermission()), REQ_MEDIA)
+                        else MediaGuard.start(this@FiltersActivity)
+                    } else MediaGuard.stop(this@FiltersActivity)
+                    render()
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { topMargin = dp(10) }
             })
+            if (prefs.mediaGuard) {
+                if (!MediaGuard.canRead(this@FiltersActivity)) add(primaryButton("Permitir ver las fotos") {
+                    requestPermissions(arrayOf(MediaGuard.readPermission()), REQ_MEDIA)
+                })
+                if (!MediaGuard.canDelete(this@FiltersActivity)) {
+                    add(label("Falta un permiso para quitar las fotos sin preguntarte: \"Acceso a todos los archivos\". Sin él, solo te aviso y Android te pide confirmar.",
+                        13f, Ui.AMBER).apply { setPadding(0, dp(8), 0, 0) })
+                    add(primaryButton("Permitir quitar fotos sexuales") {
+                        try {
+                            if (Build.VERSION.SDK_INT >= 30) startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                            else requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_MEDIA)
+                        } catch (_: Exception) {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        }
+                    })
+                }
+                add(Switch(this@FiltersActivity).apply {
+                    text = "Modo estricto: quitar también fotos provocativas (ropa interior, poses). Recomendado si el teléfono es de un niño."
+                    isChecked = prefs.mediaStrict
+                    setOnCheckedChangeListener { b, on ->
+                        if (!on && locked) { b.isChecked = true; toast("Pausa la protección con tu PIN para apagarlo"); return@setOnCheckedChangeListener }
+                        prefs.mediaStrict = on
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { topMargin = dp(10) }
+                })
+                add(label("Fotos revisadas: ${prefs.mediaChecked} · quitadas: ${prefs.mediaRemoved}", 13f, Ui.MUTED).apply { setPadding(0, dp(8), 0, 0) })
+                add(primaryButton("Revisar también las fotos que ya tengo", filled = false) {
+                    MediaGuard.scanAll(this@FiltersActivity); toast("Revisando en segundo plano. Puede tardar unos minutos.")
+                })
+                if (MediaGuard.pending(this@FiltersActivity).isNotEmpty()) add(primaryButton("Borrar las fotos sexuales encontradas") { deletePending() })
+                val q = MediaGuard.quarantined(this@FiltersActivity)
+                if (q.isNotEmpty()) {
+                    add(label("🔒 En cuarentena: ${q.size} foto(s). Se borran solas a los 7 días.", 13f, Ui.TEXT, bold = true).apply { setPadding(0, dp(8), 0, 0) })
+                    add(primaryButton("Devolver una foto (fue un error, pide PIN)", filled = false) { restoreQuarantine() })
+                    add(primaryButton("Borrar la cuarentena ya", filled = false) {
+                        MediaGuard.deleteAllQuarantine(this@FiltersActivity); toast("Cuarentena borrada"); render()
+                    })
+                }
+            }
+        }
+
+        // YouTube sano
+        step("▶", "YouTube sano", if (prefs.blockShorts) true else null,
+            "Nadie puede cambiar el algoritmo de YouTube por dentro, pero sí lo que ves: eso es lo que le enseña qué mostrarte. " +
+                "Los Shorts (videos cortos sin fin) se cierran y en su lugar se busca un tema que te hace crecer. YouTube siempre va en modo restringido.") {
             add(Switch(this@FiltersActivity).apply {
-                text = "Saltar anuncios de YouTube, bloquear servidores de publicidad y cerrar páginas emergentes"
-                isChecked = prefs.blockAds
+                text = "Bloquear YouTube Shorts"
+                isChecked = prefs.blockShorts
                 setOnCheckedChangeListener { b, on ->
                     if (!on && locked) { b.isChecked = true; toast("Pausa la protección con tu PIN para apagarlo"); return@setOnCheckedChangeListener }
-                    prefs.blockAds = on
-                    FilterVpnService.reset(this@FiltersActivity)
+                    prefs.blockShorts = on
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { topMargin = dp(10) }
             })
-            if (list.isNotEmpty() && !locked) add(primaryButton("Vaciar lista", filled = false) {
-                prefs.blockedAds = emptySet(); toast("Lista vaciada"); recreate()
+            if (prefs.wantTopics.isEmpty()) add(primaryButton("Usar temas sanos sugeridos", filled = false) {
+                prefs.wantTopics = HealthyVideos.TOPICS.toSet(); toast("Listo: se buscarán estos temas al abrir YouTube"); recreate()
             })
+            add(primaryButton("Ver canales educativos y lecturas", filled = false) { startActivity(Intent(this@FiltersActivity, ReadingsActivity::class.java)) })
         }
 
         updatesCard()
@@ -546,6 +606,10 @@ class FiltersActivity : Activity() {
     @Deprecated("API de Activity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_DELETE) {
+            if (resultCode == RESULT_OK) { MediaGuard.clearPending(this); toast("Fotos borradas") }
+            render(); return
+        }
         if (requestCode == REQ_VPN && resultCode == RESULT_OK) {
             prefs.filterEnabled = true
             FilterVpnService.startIfAllowed(this)
@@ -564,5 +628,43 @@ class FiltersActivity : Activity() {
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
-    companion object { private const val REQ_VPN = 1 }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_MEDIA) {
+            if (MediaGuard.canRead(this)) MediaGuard.start(this)
+            render()
+        }
+    }
+
+    /** Sin "Acceso a todos los archivos": Android muestra su ventana para confirmar el borrado. */
+    private fun deletePending() {
+        val req = MediaGuard.deleteRequest(this)
+        if (req == null) { toast("Activa \"Permitir quitar fotos sexuales\" para borrarlas"); return }
+        try { startIntentSenderForResult(req.intentSender, REQ_DELETE, null, 0, 0, 0) } catch (_: Exception) {}
+    }
+
+    /** Devuelve una foto en cuarentena (por si el detector se equivocó). Las fotos nunca se muestran aquí. */
+    private fun restoreQuarantine() {
+        val list = MediaGuard.quarantined(this).sortedByDescending { it.at }
+        if (list.isEmpty()) return
+        val fmt = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+        val names = list.map { "${fmt.format(Date(it.at))} · " + (if (it.original.contains("Telegram")) "Telegram" else "WhatsApp") }.toTypedArray()
+        val pick = {
+            AlertDialog.Builder(this).setTitle("¿Qué foto devolver?")
+                .setItems(names) { _, i ->
+                    if (MediaGuard.restore(this, list[i])) toast("Foto devuelta a su carpeta") else toast("No se pudo devolver")
+                    render()
+                }
+                .setNegativeButton("Cancelar", null).show()
+        }
+        if (!prefs.hasPin) pick() else askPin("Escribe tu PIN para devolver una foto") { pin ->
+            if (prefs.checkPin(pin)) pick() else toast("PIN incorrecto")
+        }
+    }
+
+    companion object {
+        private const val REQ_VPN = 1
+        private const val REQ_MEDIA = 3
+        private const val REQ_DELETE = 4
+    }
 }

@@ -18,7 +18,9 @@ import android.view.accessibility.AccessibilityNodeInfo
  *  1) cerrar pestañas de incógnito / privadas en los navegadores,
  *  2) salir de páginas cuya dirección tenga dominios o palabras prohibidas,
  *  3) impedir que se apague la protección desde Ajustes sin el PIN,
- *  4) controlar el tiempo por app y activar el modo investigación.
+ *  4) controlar el tiempo por app y activar el modo investigación,
+ *  5) borrar búsquedas y cerrar páginas o videos con títulos sexuales (ExplicitText),
+ *  6) cerrar YouTube Shorts y revisar las fotos nuevas de WhatsApp (MediaGuard).
  * De bancos y otras apps solo usa el nombre de la app que está abierta, nunca su contenido.
  */
 class GuardAccessibilityService : AccessibilityService() {
@@ -45,6 +47,7 @@ class GuardAccessibilityService : AccessibilityService() {
                 else if (tickCount % 10 == 0 && prefs.limits.containsKey(it)) checkTime(it, force = true)
             }
             syncOwner(force = false)
+            if (tickCount % 20 == 0) MediaGuard.scanSoon(this@GuardAccessibilityService)
             val t = SystemClock.uptimeMillis()
             if (tickCount % 200 == 0) Thread { try { Commitment.check(this@GuardAccessibilityService) } catch (_: Exception) {} }.start()
             if (t - lastAgendaSchedule > 10 * 60_000) {
@@ -70,6 +73,7 @@ class GuardAccessibilityService : AccessibilityService() {
         })
         ensureFilter()
         instance = this
+        MediaGuard.start(this)
         handler.postDelayed(ticker, 30_000)
     }
 
@@ -102,8 +106,7 @@ class GuardAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
-        removeAdButton()
-        hideAdCover()
+        MediaGuard.stop(this)
         handler.removeCallbacks(ticker)
         running = false
         try { unregisterReceiver(packagesChanged) } catch (_: Exception) {}
@@ -124,7 +127,6 @@ class GuardAccessibilityService : AccessibilityService() {
         // y, si el modo investigación es "solo navegador", se revisa el tiempo por el nombre de la app.
         if (Scope.isFinance(pkg) && !isLoanApp(pkg) && !isDatingApp(pkg)) {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                removeAdButton(); hideAdCover()
                 currentPkg = pkg
                 if (Usage.isResearchMode(prefs)) checkTime(pkg, force = false)
             }
@@ -144,8 +146,6 @@ class GuardAccessibilityService : AccessibilityService() {
         if (overlay != null && pkg in PHONE_APPS) hideOverlay(goHome = false)
 
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (adButton != null && pkg !in SOCIAL_APPS) removeAdButton()
-            if (adCover != null && pkg !in SOCIAL_APPS) hideAdCover()
             ensureFilter()
             val previous = currentPkg
             currentPkg = pkg
@@ -155,7 +155,7 @@ class GuardAccessibilityService : AccessibilityService() {
             if (pkg in SOCIAL_APPS && previous != pkg) maybeTrain(pkg)
         }
 
-        // Fuera del modo investigación no se bloquea ninguna app: solo filtro de adultos, anuncios e incógnito.
+        // Fuera del modo investigación no se bloquea ninguna app: solo filtro de adultos, búsquedas sexuales e incógnito.
         // Las apps de citas / "chat de amor" cuentan como contenido para adultos; las de préstamos solo en modo investigación.
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (Usage.isResearchMode(prefs) && isLoanApp(pkg)) {
@@ -183,6 +183,11 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
 
+        // Lo que se escribe en un buscador (navegador, YouTube, redes, Google, tienda): si es sexual se borra al instante.
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && !isSettingsLike(pkg)) {
+            if (checkTyped(event, pkg)) return
+        }
+
         // Limpiar mi algoritmo: aprender de los "No me interesa" que toca el usuario.
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED && pkg in SOCIAL_APPS) learnFromClick(event)
 
@@ -205,16 +210,22 @@ class GuardAccessibilityService : AccessibilityService() {
         try {
             when {
                 isSettingsLike(pkg) -> if ((prefs.isLocked || protectFilter()) && !updating()) checkSettings(pkg, root)
-                pkg in games -> checkGame(root)
-                pkg in SOCIAL_APPS -> { checkSocialAds(root); cleanFeed(root) }
-                pkg in browsers || pkg in BROWSERS -> checkBrowser(root)
+                pkg in games -> checkScreenText(root, pkg, minHits = 1)
+                pkg in SOCIAL_APPS -> {
+                    if (blockShorts(root, pkg)) return
+                    if (checkScreenText(root, pkg, minHits = 2)) return
+                    cleanFeed(root)
+                }
+                pkg in browsers || pkg in BROWSERS -> { if (!checkBrowser(root)) checkScreenText(root, pkg, minHits = 2) }
+                pkg in SEARCH_APPS -> checkScreenText(root, pkg, minHits = 2)
             }
         } finally {
             @Suppress("DEPRECATION") root.recycle()
         }
     }
 
-    private fun checkBrowser(root: AccessibilityNodeInfo) {
+    /** Devuelve true si cerró o cambió algo. */
+    private fun checkBrowser(root: AccessibilityNodeInfo): Boolean {
         val watchIncognito = Commitment.active(prefs)
         var incognito = false
         var url: String? = null
@@ -233,45 +244,28 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         if (incognito) {
             exitIncognito(root.packageName?.toString())
-            return
+            return true
         }
         val u = url
-        // Página emergente o redirección de anuncios: se cierra esa pestaña y se vuelve a la página anterior.
-        if (u != null && prefs.blockAds) {
-            val host = u.lowercase().substringAfter("://").substringBefore('/').substringBefore('?').substringBefore(':')
-            if (host.contains('.') && Blocklist.isPopup(host)) {
-                closePopup()
-                return
-            }
-        }
         if (u != null && u.length > 3 && Blocklist.isBlockedUrl(u, prefs.keywords)) {
             // Pantalla completa solo en modo investigación; si no, la búsqueda simplemente no se muestra
             // y queda Google (con SafeSearch) en la misma pestaña.
             if (Usage.isResearchMode(prefs)) block("Esta página está bloqueada.", goHome = false)
             else replaceTab(root.packageName?.toString(), urlNode, "🔒 Esa búsqueda no está disponible")
-            return
+            return true
         }
         if (u != null && Usage.isResearchMode(prefs)) {
             val lower = u.lowercase()
             val host = lower.substringAfter("://").substringBefore('/').substringBefore('?')
             if ((host.contains('.') && Blocklist.isEntertainment(host)) || Blocklist.ENTERTAINMENT_WORDS.any { lower.contains(it) }) {
                 replaceTab(root.packageName?.toString(), urlNode)
+                return true
             }
         }
+        return false
     }
 
     private var lastTabReplace = 0L
-    private var lastPopupClose = 0L
-
-    /** Cierra la página emergente: Atrás en una pestaña abierta sola la cierra y vuelve a la que la abrió. */
-    private fun closePopup() {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastPopupClose < 1500) return
-        lastPopupClose = now
-        performGlobalAction(GLOBAL_ACTION_BACK)
-        android.widget.Toast.makeText(this, "🚫 Página emergente cerrada", android.widget.Toast.LENGTH_SHORT).show()
-    }
-
     /**
      * Modo investigación: en vez de cerrar el navegador, la pestaña de entretenimiento
      * se cambia por una página nueva de búsqueda (Google con SafeSearch).
@@ -326,16 +320,85 @@ class GuardAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** En juegos: si aparece un anuncio con palabras sexuales, se sale de él. */
-    private fun checkGame(root: AccessibilityNodeInfo) {
-        val words = AD_KEYWORDS + prefs.keywords
-        var hit = false
-        walk(root, 0) { node ->
-            val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase()
-            if (txt.length > 2 && words.any { txt.contains(it) }) hit = true
-            !hit
+    // ---------- Búsquedas y títulos sexuales ----------
+
+    private var lastTypedBlock = 0L
+    private var lastScreenCheck = 0L
+
+    /**
+     * Lo que se escribe en un campo de texto de una app vigilada. Si es una búsqueda sexual
+     * (aunque esté escrita con trucos: p0rn, s e x o, letras repetidas…) se borra y no se puede enviar.
+     */
+    private fun checkTyped(event: AccessibilityEvent, pkg: String): Boolean {
+        val typed = event.text.joinToString(" ").trim()
+        if (typed.length < 3 || typed.length > 300) return false
+        if (!ExplicitText.isExplicit(typed, prefs.keywords)) return false
+        val now = SystemClock.uptimeMillis()
+        val src = event.source
+        var cleared = false
+        if (src != null && src.isEditable) {
+            val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "") }
+            cleared = try { src.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) } catch (_: Exception) { false }
         }
-        if (hit) block("Anuncio inapropiado bloqueado.", goHome = false)
+        if (now - lastTypedBlock > 2500) {
+            lastTypedBlock = now
+            android.widget.Toast.makeText(this, "🔒 Esa búsqueda no está disponible. " + BlockedActivity.QUOTES.random(), android.widget.Toast.LENGTH_LONG).show()
+        }
+        // Si la app no deja borrar el texto, se cierra el buscador.
+        if (!cleared) performGlobalAction(GLOBAL_ACTION_BACK)
+        lastAction = now
+        return true
+    }
+
+    /**
+     * Títulos en pantalla (resultados de búsqueda, videos, publicaciones). Si hay suficientes títulos sexuales
+     * se vuelve atrás. En juegos basta uno (anuncios sexuales dentro del juego).
+     */
+    private fun checkScreenText(root: AccessibilityNodeInfo, pkg: String, minHits: Int): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastScreenCheck < 900) return false
+        lastScreenCheck = now
+        var hits = 0
+        var seen = 0
+        walk(root, 0) { node ->
+            val t = node.text?.toString() ?: node.contentDescription?.toString()
+            if (t != null && t.length in 4..400 && !node.isEditable) {
+                seen++
+                if (ExplicitText.isStrongHit(t) || ExplicitText.isExplicit(t, prefs.keywords) && minHits == 1) hits++
+            }
+            hits < minHits && seen < 400
+        }
+        if (hits < minHits) return false
+        if (now - lastAction < 1500) return true
+        lastAction = now
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        android.widget.Toast.makeText(this, "🔒 Contenido sexual bloqueado. " + BlockedActivity.QUOTES.random(), android.widget.Toast.LENGTH_LONG).show()
+        return true
+    }
+
+    // ---------- YouTube Shorts ----------
+
+    private var lastShortsBlock = 0L
+
+    /** YouTube Shorts (videos cortos sin fin): se sale de ellos y se abre una búsqueda de un tema sano. */
+    private fun blockShorts(root: AccessibilityNodeInfo, pkg: String): Boolean {
+        if (!prefs.blockShorts || !pkg.contains("youtube")) return false
+        var shorts = false
+        walk(root, 0) { node ->
+            val id = node.viewIdResourceName?.lowercase() ?: ""
+            if (SHORTS_IDS.any { id.endsWith(it) }) shorts = true
+            !shorts
+        }
+        if (!shorts) return false
+        val now = SystemClock.uptimeMillis()
+        if (now - lastShortsBlock < 2500) return true
+        lastShortsBlock = now
+        lastAction = now
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        android.widget.Toast.makeText(this, "🌱 Los Shorts están bloqueados. Te busco algo que valga la pena.", android.widget.Toast.LENGTH_SHORT).show()
+        val topic = HealthyVideos.nextTopic(prefs)
+        handler.postDelayed({ openTopicSearch(this, pkg, topic) }, 500)
+        return true
     }
 
     /** El filtro de adultos solo se apaga con PIN: protegido siempre que haya PIN y no esté en pausa. */
@@ -432,138 +495,6 @@ class GuardAccessibilityService : AccessibilityService() {
         Thread { try { Owner.sync(this) } catch (_: Exception) {} }.start()
     }
 
-    private var lastAdHandled = 0L
-
-    /** Un anuncio en pantalla: su recuadro y los textos que hay dentro de él. */
-    private class AdBox(val rect: android.graphics.Rect, val marker: String) {
-        val texts = ArrayList<String>()
-    }
-
-    /**
-     * YouTube, Facebook, Instagram, TikTok: busca cada anuncio en pantalla ("Patrocinado", "Anuncio"…) y su
-     * recuadro. Solo los anuncios que el usuario ya bloqueó (o con texto sexual/préstamos) se tapan, y se tapa
-     * exactamente su recuadro (imagen o video), nunca toda la pantalla. Además se toca "No me interesa".
-     */
-    private fun checkSocialAds(root: AccessibilityNodeInfo) {
-        var anyAd = false
-        var skip: AccessibilityNodeInfo? = null
-        var scrollable: AccessibilityNodeInfo? = null
-        val userWords = prefs.keywords
-        val boxes = ArrayList<AdBox>()
-        val nodeTexts = ArrayList<Pair<android.graphics.Rect, String>>()
-        val menus = ArrayList<Pair<android.graphics.Rect, AccessibilityNodeInfo>>()
-        val allTexts = ArrayList<String>()
-        walk(root, 0) { node ->
-            val txt = ((node.text ?: "").toString() + " " + (node.contentDescription ?: "")).lowercase().trim()
-            val id = node.viewIdResourceName?.lowercase() ?: ""
-            if (txt.isNotEmpty()) {
-                val r = android.graphics.Rect(); node.getBoundsInScreen(r)
-                if (nodeTexts.size < 300) nodeTexts.add(r to txt)
-                if (allTexts.size < 200) allTexts.add(txt)
-                if (AD_MARKERS.any { txt == it || txt.startsWith("$it ") || txt.startsWith("$it·") || txt.contains(" · $it") }) {
-                    anyAd = true
-                    val region = adRegion(node)
-                    if (boxes.size < 6 && boxes.none { android.graphics.Rect.intersects(it.rect, region) }) boxes.add(AdBox(region, txt))
-                }
-                if (skip == null && SKIP_PHRASES.any { txt.startsWith(it) }) {
-                    @Suppress("DEPRECATION")
-                    skip = AccessibilityNodeInfo.obtain(clickableSelfOrParent(node) ?: node)
-                }
-                if (menus.size < 30 && MENU_DESC.any { txt.contains(it) }) {
-                    @Suppress("DEPRECATION")
-                    menus.add(r to AccessibilityNodeInfo.obtain(clickableSelfOrParent(node) ?: node))
-                }
-            }
-            if (id.contains("skip_ad") || id.contains("ad_badge") || id.contains("ad_text")) anyAd = true
-            if (scrollable == null && node.isScrollable) {
-                @Suppress("DEPRECATION")
-                scrollable = AccessibilityNodeInfo.obtain(node)
-            }
-            true
-        }
-        // Textos de cada anuncio: solo los que quedan dentro de su recuadro (no los de otras publicaciones).
-        for (b in boxes) for ((r, t) in nodeTexts) if (b.rect.contains(r.centerX(), r.centerY()) && b.texts.size < 60) b.texts.add(t)
-
-        val blocked = prefs.blockedAds
-        fun isKnown(b: AdBox) = blocked.isNotEmpty() && b.texts.any { t -> blocked.any { x -> t == x || (Blocklist.looksLikeDomain(x) && t.contains(x)) } }
-        fun isBad(b: AdBox) = b.texts.any { t -> SUGGESTIVE_AD.containsMatchIn(t) || AGGRESSIVE_AD.containsMatchIn(t) || userWords.any { t.contains(it) } }
-        val targets = boxes.filter { isKnown(it) || isBad(it) || prefs.coverAllAds }
-
-        // El botón 🚫 sale en el primer anuncio aún no guardado.
-        val unknown = boxes.firstOrNull { !isKnown(it) }
-        if (unknown != null) showAdButton(adSignatures(unknown)) else if (boxes.isEmpty()) scheduleAdButtonHide()
-
-        val isYoutube = root.packageName?.toString()?.contains("youtube") == true
-        // YouTube: con "Bloquear anuncios" activo, se toca "Saltar" en cualquier anuncio apenas aparece.
-        if (anyAd && skip != null && isYoutube && prefs.blockAds && targets.isEmpty()) {
-            val now0 = SystemClock.uptimeMillis()
-            if (now0 - lastAction > 1200) { lastAction = now0; skip!!.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
-            return
-        }
-        if (targets.isEmpty()) {
-            if (adCover != null) scheduleCoverHide()
-            return
-        }
-        // Se tapa cada anuncio en su recuadro exacto (imagen o video y su texto), nunca la pantalla entera.
-        val shown = targets.sortedByDescending { it.rect.width().toLong() * it.rect.height() }.take(4)
-        showAdCovers(shown.map { it.rect })
-
-        // Anuncio ya bloqueado: decirle a la app "No me interesa" para que no lo vuelva a mostrar.
-        shown.firstOrNull { isKnown(it) }?.let { hideAdInApp(it, menus) }
-        val now = SystemClock.uptimeMillis()
-        if (now - lastAction < 600) return
-        lastAction = now
-        lastAdHandled = now
-        // No se pasa al siguiente video: el anuncio queda tapado (y en silencio). Solo se toca "Saltar" si existe.
-        skip?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-    }
-
-    // ---------- "No me interesa" en anuncios bloqueados ----------
-
-    private var hideAdStep = 0
-    private var hideAdAt = 0L
-    private val hiddenAdAt = HashMap<String, Long>()
-
-    /** Toca "Más opciones" del anuncio y luego "No me interesa" / "Ocultar anuncio" / "Dejar de ver este anuncio". */
-    private fun hideAdInApp(box: AdBox, menus: List<Pair<android.graphics.Rect, AccessibilityNodeInfo>>) {
-        val now = SystemClock.uptimeMillis()
-        if (hideAdStep != 0 && now - hideAdAt < 4000) return
-        val key = box.texts.take(3).joinToString("|")
-        if (now - (hiddenAdAt[key] ?: 0L) < 60_000) return
-        val menu = menus.firstOrNull { (r, _) -> box.rect.contains(r.centerX(), r.centerY()) }?.second ?: return
-        hiddenAdAt[key] = now
-        if (hiddenAdAt.size > 50) hiddenAdAt.clear()
-        if (!menu.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
-        hideAdStep = 1; hideAdAt = now
-        handler.postDelayed({ clickAdOption() }, 650)
-    }
-
-    private fun clickAdOption() {
-        val root = rootInActiveWindow ?: run { hideAdStep = 0; return }
-        val wanted = if (hideAdStep == 1) AD_HIDE_OPTIONS else AD_HIDE_REASONS
-        var option: AccessibilityNodeInfo? = null
-        walk(root, 0) { n ->
-            val t = ((n.text ?: "").toString() + " " + (n.contentDescription ?: "")).lowercase().trim()
-            if (t.isNotEmpty() && t.length < 60 && wanted.any { t.startsWith(it) }) {
-                @Suppress("DEPRECATION")
-                option = AccessibilityNodeInfo.obtain(clickableSelfOrParent(n) ?: n); false
-            } else true
-        }
-        val o = option
-        if (o == null) {
-            // El menú abierto no tiene opción para ocultar: se cierra.
-            if (hideAdStep == 1) performGlobalAction(GLOBAL_ACTION_BACK)
-            hideAdStep = 0; return
-        }
-        o.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        if (hideAdStep == 1) {
-            android.widget.Toast.makeText(this, "🌿 Anuncio bloqueado: le dije a la app \"No me interesa\"", android.widget.Toast.LENGTH_SHORT).show()
-            // Algunas apps preguntan el motivo después: se elige "No es relevante".
-            hideAdStep = 2; hideAdAt = SystemClock.uptimeMillis()
-            handler.postDelayed({ clickAdOption() }, 700)
-        } else hideAdStep = 0
-    }
-
     // ---------- Entrenar mi algoritmo (temas que SÍ quiero ver) ----------
 
     private val lastTrain = HashMap<String, Long>()
@@ -573,8 +504,8 @@ class GuardAccessibilityService : AccessibilityService() {
     /** Al abrir YouTube, Instagram, TikTok o Facebook (máximo cada 3 horas por app) abre la búsqueda de uno de mis temas. */
     private fun maybeTrain(pkg: String) {
         if (!prefs.trainAlgorithm || Usage.isResearchMode(prefs)) return
-        val topics = prefs.wantTopics.sorted()
-        if (topics.isEmpty()) return
+        // Sin temas propios se usan temas sanos y didácticos.
+        val topics = prefs.wantTopics.sorted().ifEmpty { HealthyVideos.TOPICS }
         val now = SystemClock.elapsedRealtime()
         if (now - (lastTrain[pkg] ?: -TRAIN_EVERY) < TRAIN_EVERY) return
         lastTrain[pkg] = now
@@ -709,241 +640,6 @@ class GuardAccessibilityService : AccessibilityService() {
             }
             userMenuTitle = null
         }
-    }
-
-    /** Desliza hacia arriba (siguiente Short / Reel / TikTok). */
-    private fun swipeUp(): Boolean {
-        val m = resources.displayMetrics
-        val path = android.graphics.Path().apply {
-            moveTo(m.widthPixels * 0.5f, m.heightPixels * 0.78f)
-            lineTo(m.widthPixels * 0.5f, m.heightPixels * 0.22f)
-        }
-        val g = android.accessibilityservice.GestureDescription.Builder()
-            .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 220))
-            .build()
-        return try { dispatchGesture(g, null, null) } catch (_: Exception) { false }
-    }
-
-    /** Capas que tapan anuncios: una por anuncio en pantalla (puede haber varios en el feed). */
-    private val adCovers = ArrayList<android.view.View>()
-    private val adCover: android.view.View? get() = adCovers.firstOrNull()
-    private var mutedByUs = false
-    private val hideCoverTask = Runnable { hideAdCover() }
-    private val recheckAdTask = object : Runnable {
-        override fun run() {
-            if (adCover == null) return
-            val r = rootInActiveWindow
-            if (r == null || (r.packageName?.toString() ?: "") !in SOCIAL_APPS) { hideAdCover(); return }
-            try { checkSocialAds(r) } catch (_: Exception) {}
-            handler.postDelayed(this, 250)
-        }
-    }
-
-    private fun scheduleCoverHide() {
-        handler.removeCallbacks(hideCoverTask)
-        handler.postDelayed(hideCoverTask, 300)
-    }
-
-    /**
-     * Zona exacta del anuncio: se sube desde la etiqueta "Patrocinado"/"Anuncio" hasta el elemento de la lista
-     * que lo contiene (imagen o video + texto del anunciante + botón), o hasta el reproductor.
-     * Como Android da el tamaño visible, un anuncio que va entrando desde abajo se tapa desde su primer borde.
-     */
-    private fun adRegion(marker: AccessibilityNodeInfo): android.graphics.Rect {
-        val screenH = resources.displayMetrics.heightPixels
-        val screenW = resources.displayMetrics.widthPixels
-        val markerRect = android.graphics.Rect()
-        marker.getBoundsInScreen(markerRect)
-        var best = android.graphics.Rect(markerRect)
-        var cur: AccessibilityNodeInfo? = marker
-        var depth = 0
-        while (depth < 15) {
-            val parent = cur?.parent ?: break
-            // El padre es la lista (feed): "cur" es la publicación completa del anuncio.
-            if (parent.isScrollable) {
-                val r = android.graphics.Rect(); cur!!.getBoundsInScreen(r)
-                if (!r.isEmpty) best = r
-                break
-            }
-            val r = android.graphics.Rect(); parent.getBoundsInScreen(r)
-            // Sin lista (reproductor o pantalla completa de Shorts/Reels): no pasar de 3/4 de pantalla,
-            // salvo que el propio anuncio ocupe toda la pantalla (Shorts, Reels, TikTok).
-            if (r.height() > screenH * 0.75) {
-                if (best.height() > screenH * 0.6) best = r
-                break
-            }
-            best = r
-            cur = parent
-            depth++
-        }
-        // No se encontró el recuadro: se tapa una franja alrededor de la etiqueta (donde va la imagen),
-        // nunca toda la pantalla.
-        if (best.height() < screenH * 0.08) {
-            val top = (markerRect.top - screenH * 0.06).toInt().coerceAtLeast(0)
-            best = android.graphics.Rect(0, top, screenW, (top + screenH * 0.42).toInt().coerceAtMost(screenH))
-        }
-        return best
-    }
-
-    private fun coverParams(rect: android.graphics.Rect): android.view.WindowManager.LayoutParams =
-        android.view.WindowManager.LayoutParams(
-            rect.width(), rect.height(),
-            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            android.graphics.PixelFormat.OPAQUE,
-        ).apply {
-            gravity = android.view.Gravity.TOP or android.view.Gravity.START
-            x = rect.left; y = rect.top
-        }
-
-    private fun newCoverView(small: Boolean): android.view.View =
-        android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            gravity = android.view.Gravity.CENTER
-            setBackgroundColor(android.graphics.Color.parseColor("#1B2E28"))
-            addView(android.widget.TextView(context).apply {
-                text = "🌿 Anuncio bloqueado"
-                textSize = if (small) 13f else 15f
-                setTextColor(android.graphics.Color.WHITE)
-                gravity = android.view.Gravity.CENTER
-            })
-            if (!small) addView(android.widget.TextView(context).apply {
-                text = BlockedActivity.QUOTES.random()
-                textSize = 12f
-                setTextColor(android.graphics.Color.parseColor("#B2DFDB"))
-                gravity = android.view.Gravity.CENTER
-                setPadding(48, 24, 48, 0)
-            })
-        }
-
-    /** Pone (o mueve) una capa sobre cada anuncio, exactamente en su recuadro. */
-    private fun showAdCovers(rects: List<android.graphics.Rect>) {
-        handler.removeCallbacks(hideCoverTask)
-        val wm = getSystemService(android.view.WindowManager::class.java)
-        val minH = resources.displayMetrics.heightPixels * 0.12
-        val first = adCovers.isEmpty()
-        for ((i, rect) in rects.withIndex()) {
-            val existing = adCovers.getOrNull(i)
-            if (existing != null) {
-                try { wm.updateViewLayout(existing, coverParams(rect)) } catch (_: Exception) {}
-            } else {
-                val view = newCoverView(rect.height() < minH)
-                try { wm.addView(view, coverParams(rect)); adCovers.add(view) } catch (_: Exception) {}
-            }
-        }
-        // Sobran capas (el anuncio ya salió de la pantalla): se quitan.
-        while (adCovers.size > rects.size) {
-            val v = adCovers.removeAt(adCovers.size - 1)
-            try { wm.removeView(v) } catch (_: Exception) {}
-        }
-        if (!first || adCovers.isEmpty()) return
-        // El botón 🚫 queda encima de la capa para poder guardar el anuncio.
-        if (adButton != null) { val sigs = adSigs; removeAdButton(); showAdButton(sigs) }
-        try {
-            val am = getSystemService(android.media.AudioManager::class.java)
-            if (!am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
-                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0)
-                mutedByUs = true
-            }
-        } catch (_: Exception) {}
-        handler.postDelayed(hideCoverTask, 60_000) // seguro: nunca queda pegada
-        handler.postDelayed(recheckAdTask, 250)
-    }
-
-    private fun hideAdCover() {
-        handler.removeCallbacks(hideCoverTask)
-        handler.removeCallbacks(recheckAdTask)
-        if (adCovers.isEmpty()) return
-        val wm = getSystemService(android.view.WindowManager::class.java)
-        for (v in adCovers) try { wm.removeView(v) } catch (_: Exception) {}
-        adCovers.clear()
-        if (mutedByUs) {
-            mutedByUs = false
-            try {
-                getSystemService(android.media.AudioManager::class.java)
-                    .adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0)
-            } catch (_: Exception) {}
-        }
-    }
-
-    /** Lo que identifica al anuncio: su dominio y el nombre del anunciante (texto junto a "Patrocinado"). */
-    private fun adSignatures(box: AdBox): List<String> {
-        val texts = box.texts
-        val sigs = LinkedHashSet<String>()
-        texts.firstNotNullOfOrNull { Blocklist.domainIn(it) }?.let { sigs.add(it) }
-        fun useful(t: String) = t.length in 3..60 && !t.first().isDigit() &&
-            AD_MARKERS.none { t == it || t.startsWith(it) } && SKIP_PHRASES.none { t.contains(it) } &&
-            MENU_DESC.none { t.contains(it) } && !t.contains("bloquear este anuncio")
-        val markerAt = texts.indexOf(box.marker)
-        if (markerAt >= 0) {
-            val near = listOfNotNull(texts.getOrNull(markerAt - 1), texts.getOrNull(markerAt + 1), texts.getOrNull(markerAt - 2))
-            near.firstOrNull { useful(it) }?.let { sigs.add(it) }
-            // "Anunciante · Patrocinado": el nombre va pegado a la etiqueta.
-            val m = box.marker.split("·").map { it.trim() }.firstOrNull { useful(it) }
-            if (m != null) sigs.add(m)
-        }
-        if (sigs.isEmpty()) texts.firstOrNull { useful(it) }?.let { sigs.add(it) }
-        return sigs.take(3)
-    }
-
-    private var adButton: android.view.View? = null
-    private var adSigs: List<String> = emptyList()
-    private val hideAdButtonTask = Runnable { removeAdButton() }
-
-    private fun scheduleAdButtonHide() {
-        if (adButton == null) return
-        handler.removeCallbacks(hideAdButtonTask)
-        handler.postDelayed(hideAdButtonTask, 4000)
-    }
-
-    private fun showAdButton(sigs: List<String>) {
-        if (sigs.isEmpty()) return
-        adSigs = sigs
-        handler.removeCallbacks(hideAdButtonTask)
-        handler.postDelayed(hideAdButtonTask, 15_000)
-        if (adButton != null) return
-        val d = resources.displayMetrics.density
-        val btn = android.widget.TextView(this).apply {
-            text = "🚫"
-            contentDescription = "Bloquear este anuncio"
-            textSize = 22f
-            gravity = android.view.Gravity.CENTER
-            width = (48 * d).toInt(); height = (48 * d).toInt()
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(android.graphics.Color.parseColor("#E6C62828"))
-            }
-            setOnClickListener {
-                val list = adSigs
-                prefs.blockedAds = prefs.blockedAds + list
-                removeAdButton()
-                if (list.any { Blocklist.looksLikeDomain(it) }) FilterVpnService.reset(this@GuardAccessibilityService)
-                android.widget.Toast.makeText(this@GuardAccessibilityService, "🌿 Anuncio bloqueado: no volverá a aparecer", android.widget.Toast.LENGTH_SHORT).show()
-                lastAction = 0L
-                rootInActiveWindow?.let { checkSocialAds(it) }
-            }
-        }
-        val lp = android.view.WindowManager.LayoutParams(
-            android.view.WindowManager.LayoutParams.WRAP_CONTENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT,
-            android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            android.graphics.PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = android.view.Gravity.TOP or android.view.Gravity.END
-            x = (12 * d).toInt(); y = (90 * d).toInt()
-        }
-        try {
-            getSystemService(android.view.WindowManager::class.java).addView(btn, lp)
-            adButton = btn
-        } catch (_: Exception) {}
-    }
-
-    private fun removeAdButton() {
-        handler.removeCallbacks(hideAdButtonTask)
-        val v = adButton ?: return
-        adButton = null
-        try { getSystemService(android.view.WindowManager::class.java).removeView(v) } catch (_: Exception) {}
     }
 
     private fun clickableSelfOrParent(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -1161,13 +857,6 @@ class GuardAccessibilityService : AccessibilityService() {
 
         val MENU_DESC = listOf("más opciones", "mas opciones", "more options", "menú de acciones", "menu de acciones",
             "action menu", "opciones de la publicación", "más acciones", "more actions")
-        /** Opciones del menú de un anuncio para no volver a verlo. */
-        val AD_HIDE_OPTIONS = listOf("no me interesa", "not interested", "dejar de ver este anuncio", "detener anuncio",
-            "stop seeing this ad", "ocultar anuncio", "hide ad", "bloquear anuncio", "block ad", "no ver este anuncio",
-            "ocultar este anuncio", "no relevante", "no es relevante")
-        /** Motivo que algunas apps piden después de ocultar el anuncio. */
-        val AD_HIDE_REASONS = listOf("no es relevante", "no relevante", "irrelevante", "irrelevant", "not relevant",
-            "repetitivo", "repetitive", "lo veo demasiado", "seen it too many times", "no me interesa", "not interested")
         val NOT_INTERESTED = listOf("no me interesa", "not interested", "no recomendar el canal", "don't recommend channel",
             "ocultar publicación", "ocultar publicacion", "hide post", "mostrar menos", "show less", "no me gusta este video")
         val STOP_WORDS = setOf("cuando", "porque", "siempre", "nuestro", "nuestra", "puedes", "videos", "ustedes", "también",
@@ -1238,33 +927,19 @@ class GuardAccessibilityService : AccessibilityService() {
             "dineroya", "dinero.rapido", "cashloan", "quickcash", "kredit", "kredi",
         )
 
-        /** Anuncios agresivos de préstamos y apps de dinero fácil. */
-        val AGGRESSIVE_AD = Regex(
-            "(pr[eé]stamos? (inmediato|r[aá]pido|al instante|sin|en minutos|f[aá]cil|online|en l[ií]nea)|" +
-                "dinero (r[aá]pido|ya|al instante|en minutos|f[aá]cil|urgente)|cr[eé]dito (r[aá]pido|inmediato|sin|f[aá]cil|al instante)|" +
-                "sin (datacr[eé]dito|historial crediticio|codeudor|papeleo)|aprobaci[oó]n (inmediata|en minutos)|" +
-                "plata (ya|r[aá]pida|al instante)|instant loan|quick loan|cash (now|fast)|gana dinero (f[aá]cil|r[aá]pido|desde casa))"
-        )
-
         /** Nombres de paquete típicos de apps de videochat "de amor". */
         val DATING_HINTS = listOf("dating", "chamet", "livu", "lovechat", "hotchat", "flirt", "holla", "meetu", "tumile")
 
-        /** Etiquetas de anuncio en YouTube, Facebook, Instagram y TikTok. */
-        val AD_MARKERS = listOf(
-            "patrocinado", "sponsored", "publicidad", "anuncio", "ad", "promocionado", "promoted",
-            "contenido patrocinado", "visitar anunciante", "visit advertiser", "instalar", "más información",
-        )
+        /** Etiquetas de anuncio: al buscar un tema sano no se abre un anuncio. */
+        val AD_MARKERS = listOf("patrocinado", "sponsored", "publicidad", "anuncio", "promocionado", "promoted")
 
-        val SKIP_PHRASES = listOf("saltar", "omitir", "skip")
+        /** Reproductor de Shorts en la app de YouTube. */
+        val SHORTS_IDS = listOf(":id/reel_player_page_container", ":id/reel_recycler", ":id/reel_watch_player",
+            ":id/shorts_player", ":id/reel_player_underlay", ":id/reel_time_bar")
 
-        /** Frases típicas de anuncios sexuales disimulados. Se usan solo junto a una etiqueta de anuncio. */
-        val SUGGESTIVE_AD = Regex(
-            "(chat de amor|chatea con chicas|chicas (cerca|solteras|calientes|hermosas|reales|lindas)|" +
-                "mujeres solteras|solteras|conoce (chicas|mujeres|gente nueva)|citas (en l[ií]nea|online|calientes|para adultos)|" +
-                "encuentra (pareja|novia)|novia virtual|video ?chat|videollamada con|chat en vivo|live chat|" +
-                "\\bsexy\\b|\\bcaliente|\\bhot\\b|coquete|\\bflirt|\\bdating\\b|\\bsingles\\b|hookup|\\bligar\\b|\\bligue\\b|" +
-                "waifu|18\\+|solo adultos|adults? only|nsfw|desnud|lencer[ií]a|onlyfans|girls? near|lonely)"
-        )
+        /** Apps de búsqueda (Google, tienda de apps): se revisa lo que se escribe y los resultados. */
+        val SEARCH_APPS = setOf("com.google.android.googlequicksearchbox", "com.android.vending",
+            "com.heytap.market", "com.oppo.market", "com.google.android.apps.searchlite")
 
         val PRIVATE_ONLY_APPS = setOf(
             "org.mozilla.focus", "org.mozilla.klar", "org.torproject.torbrowser",
@@ -1295,13 +970,6 @@ class GuardAccessibilityService : AccessibilityService() {
             ":id/url_bar", ":id/url_field", ":id/location_bar_edit_text", ":id/search_box_text",
             ":id/mozac_browser_toolbar_url_view", ":id/url", ":id/omnibarTextInput",
             ":id/location_bar", ":id/address_bar_edit_text",
-        )
-
-        // Frases típicas de anuncios sexuales dentro de juegos.
-        val AD_KEYWORDS = listOf(
-            "hot singles", "solteras cerca", "chicas solteras", "mujeres solteras", "citas calientes",
-            "chicas calientes", "sexy", "desnud", "nude", "18+", "xxx", "porn", "onlyfans", "hentai",
-            "milf", "nsfw", "camgirl", "webcam girls", "adult dating", "citas para adultos",
         )
 
         // Pantallas para elegir la app de inicio (Android y ColorOS).
