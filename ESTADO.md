@@ -1,5 +1,6 @@
 # Estado del proyecto
-\nGuía para Claude Code: [CLAUDE.md](CLAUDE.md).
+Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
+
 **Repo:** github.com/Mikeebox26/vida-saludable (privado, guardado en el proyecto). Kotlin sin androidx, minSdk 26, paquete `com.vidasaludable.app`.
 **Build:** GitHub Actions compila en cada PR; al fusionar en main crea Release `v0.2.<run>` con APK. La nube no puede bajar el SDK de Android (403): no compila local, usar CI. Llave fija `keystore/debug.keystore` (se instala encima).
 **Celular:** Oppo (ColorOS), Brave y Chrome. Sin computador vinculado al proyecto, pero Mateo ya usa ADB.
