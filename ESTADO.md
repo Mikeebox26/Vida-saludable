@@ -1,8 +1,9 @@
 # Estado del proyecto
+\nGuía para Claude Code: [CLAUDE.md](CLAUDE.md).
 **Repo:** github.com/Mikeebox26/vida-saludable (privado, guardado en el proyecto). Kotlin sin androidx, minSdk 26, paquete `com.vidasaludable.app`.
 **Build:** GitHub Actions compila en cada PR; al fusionar en main crea Release `v0.2.<run>` con APK. La nube no puede bajar el SDK de Android (403): no compila local, usar CI. Llave fija `keystore/debug.keystore` (se instala encima).
 **Celular:** Oppo (ColorOS), Brave y Chrome. Sin computador vinculado al proyecto, pero Mateo ya usa ADB.
-**Última versión (2026-11-20):** v0.2.16 — https://github.com/Mikeebox26/Vida-saludable/releases
+**Última versión (2026-11-24):** v0.2.80 — https://github.com/Mikeebox26/Vida-saludable/releases
 
 ## Qué hace hoy
 - Inicio con tarjetas: Filtros, Uso del tiempo, Agenda con alarma.
@@ -11,7 +12,7 @@
 - Uso del tiempo: % y tiempo por app, límite diario (subir pide PIN). Al agotarse o a mano: modo investigación hasta medianoche (permitidos: navegador sin entretenimiento, llamadas, mensajes/WhatsApp, bancos, mapas — elección de Mateo).
 - Bloqueo: HOME inmediato + pantalla gris con frases + killBackgroundProcesses; revisión cada 3 s en modo investigación.
 - Control total opcional (device owner vía `adb shell dpm set-device-owner com.vidasaludable.app/.AdminReceiver`, requiere quitar cuentas): apps suspendidas grises con candado, Chrome sin incógnito, VPN fija, sin desinstalar, lock task en alarma. Se quita con PIN.
-- Agenda: lee Google Calendar (CalendarContract), alarma a pantalla completa con voz, check tras 5 min, botón de emergencia.
+- Agenda: lee Google Calendar (CalendarContract), alarma a pantalla completa con voz, check tras 2 min, botón de emergencia.
 - Compromiso de 30 días: el bloqueo de incógnito y la protección contra desinstalar (admin y control total) se apagan solos a los 30 días, con botón para renovar.
 - Filtros > Estado de la protección: diagnóstico y botón "Reiniciar protección". Tras actualizar o encender, si el guardián quedó apagado llega un aviso.
 - Actualizador en la app con token fine-grained de solo lectura.
