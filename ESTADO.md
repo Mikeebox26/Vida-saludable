@@ -39,6 +39,13 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - **Ajustes** solo se abren desde el ícono de Vida Saludable (escritorio, bandeja o menú Inicio); tras instalar o actualizar arranca con `--fondo`.
 - **Esfera de IA** (AiOrb.kt, Ai.kt, Listen.kt): esfera animada abajo a la derecha; clic = conversación escrita, "Hablar en vivo" (o clic derecho) = escucha con el reconocimiento de voz de Windows en español, responde con voz y vuelve a escuchar hasta "adiós". Usa Claude (claude-opus-5-5, esfuerzo bajo) con el SDK oficial anthropic-java y las mismas herramientas del conector (Assistant.TOOLS). Necesita una clave de API de Anthropic (console.anthropic.com, pago por uso), guardada solo en el PC y no respaldada en Google. Sin herramientas para apagar filtros, subir límites, incógnito ni desinstalar.
 
+## Actualizar con el botón, más seguro (2026-11-29)
+
+- Mateo tocó "Buscar actualizaciones" y no se actualizó (sin registro a la vista). Ahora el instalador corre con un
+  guion aparte (`actualizar.cmd`): espera a que la app se cierre, cierra cualquier copia, instala en silencio con
+  registro (`C:\ProgramData\VidaSaludable\instalacion.log`) y vuelve a abrir la app. Si al abrir la versión sigue
+  igual, la app lo avisa y muestra el enlace de Releases.
+
 ## Crece TV: reproductor en el panel y sin barra de Edge (2026-11-29)
 
 - El video se ve primero en el panel derecho de Crece TV; desde ahí la persona elige pantalla completa (botón o doble
