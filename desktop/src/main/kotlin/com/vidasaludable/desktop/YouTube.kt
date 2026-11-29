@@ -23,8 +23,8 @@ object YouTube {
      * sesión de Google o clave de API, usa la API oficial con búsqueda segura estricta.
      * Nunca devuelve Shorts (menos de 3 minutos) ni títulos sexuales. [long] = solo más de 20 minutos.
      */
-    fun search(query: String, long: Boolean = false, recent: Boolean = false): List<Video> {
-        val found = try { searchPublic(query, long, recent) } catch (e: Exception) {
+    fun search(query: String, long: Boolean = false, recent: Boolean = false, live: Boolean = false): List<Video> {
+        val found = try { searchPublic(query, long, recent, live) } catch (e: Exception) {
             Log.w("Crece TV: búsqueda pública falló: ${e.message}")
             if (!canApi) throw e
             searchApi(query, long)
@@ -36,9 +36,10 @@ object YouTube {
 
     private const val CLIENT_VERSION = "2.20241126.01.00"
 
-    private fun searchPublic(query: String, long: Boolean, recent: Boolean): List<Video> {
-        // EgIQAQ = solo videos; EgQQARgC = videos de más de 20 minutos; CAISAhAB = solo videos, los más recientes primero.
-        val params = when { recent -> "CAISAhAB"; long -> "EgQQARgC"; else -> "EgIQAQ%3D%3D" }
+    private fun searchPublic(query: String, long: Boolean, recent: Boolean, live: Boolean = false): List<Video> {
+        // EgIQAQ = solo videos; EgQQARgC = videos de más de 20 minutos; CAISAhAB = solo videos, los más recientes primero;
+        // EgJAAQ = en vivo ahora.
+        val params = when { live -> "EgJAAQ%3D%3D"; recent -> "CAISAhAB"; long -> "EgQQARgC"; else -> "EgIQAQ%3D%3D" }
         val body = "{\"context\":{\"client\":{\"clientName\":\"WEB\",\"clientVersion\":\"$CLIENT_VERSION\",\"hl\":\"es\",\"gl\":\"CO\"}}," +
             "\"query\":${Json.quote(query)},\"params\":\"${java.net.URLDecoder.decode(params, "UTF-8")}\"}"
         val c = java.net.URI("https://www.youtube.com/youtubei/v1/search?prettyPrint=false").toURL().openConnection() as java.net.HttpURLConnection
@@ -54,11 +55,11 @@ object YouTube {
         c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         if (c.responseCode != 200) throw RuntimeException("YouTube respondió ${c.responseCode}")
         val text = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        return parsePublic(text, long)
+        return parsePublic(text, long, live)
     }
 
     /** Lee los "videoRenderer" de la respuesta (los Shorts vienen en otros bloques y se ignoran). */
-    fun parsePublic(text: String, long: Boolean = false): List<Video> {
+    fun parsePublic(text: String, long: Boolean = false, live: Boolean = false): List<Video> {
         val out = mutableListOf<Video>()
         fun runs(o: Any?): String {
             val m = o as? Map<*, *> ?: return ""
@@ -74,9 +75,10 @@ object YouTube {
                         val length = runs(v["lengthText"])
                         val secs = seconds(length)
                         val minSecs = if (long) 20 * 60 else 3 * 60
-                        if (id != null && secs >= minSecs)
+                        // En vivo no tiene duración: se acepta solo en la pestaña "En vivo".
+                        if (id != null && (secs >= minSecs || (live && length.isBlank())))
                             out += Video(id, runs(v["title"]), runs(v["ownerText"]).ifBlank { runs(v["longBylineText"]) },
-                                "https://i.ytimg.com/vi/$id/mqdefault.jpg", length,
+                                "https://i.ytimg.com/vi/$id/mqdefault.jpg", if (live && length.isBlank()) "EN VIVO" else length,
                                 listOf(runs(v["shortViewCountText"]).ifBlank { runs(v["viewCountText"]) }, runs(v["publishedTimeText"]))
                                     .filter { it.isNotBlank() }.joinToString(" · "), secs)
                     }
@@ -119,7 +121,7 @@ object YouTube {
     // ---------- Ver el video ----------
 
     /** Pone el video en el reproductor de Crece TV (dentro de la app; con un botón pasa a ventana emergente). */
-    fun play(v: Video) = Player.play(v)
+    fun play(v: Video, list: List<Video> = listOf(v)) = Player.play(v, list)
 
     fun openOnYoutube(v: Video) = Win.openUrl("https://www.youtube.com/watch?v=${v.id}")
 }

@@ -36,42 +36,50 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
     private val results = JPanel(GridLayout(0, 2, 12, 12)).apply { isOpaque = false }
 
     /** Lado derecho: fondo de color y, encima, el reproductor (una ventana de Edge metida aquí). */
-    private val stage = object : JPanel(BorderLayout()) {
+    private val videoArea = object : JPanel(BorderLayout()) {
         override fun paintComponent(g: Graphics) {
             val g2 = g.create() as Graphics2D
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            if (Player.playing && !Player.floating) { g2.color = Color.BLACK; g2.fillRect(0, 0, width, height); g2.dispose(); return }
             g2.paint = java.awt.GradientPaint(0f, 0f, Theme.GREEN, width.toFloat(), height.toFloat(), Theme.PURPLE)
             g2.fillRoundRect(0, 0, width, height, 22, 22)
             g2.color = Color(255, 255, 255, 22)
             g2.fillOval(width - height / 2, -height / 4, height, height)
             g2.fillOval(-height / 5, height - height / 3, height / 2, height / 2)
-            if (!Player.playing || Player.floating) {
-                Ico(Ico.Kind.PLAY, 64, Color(255, 255, 255, 230)).paintIcon(this, g2, width / 2 - 32, height / 2 - 70)
-                g2.font = Theme.font(17f, bold = true); g2.color = Color.WHITE
-                val t = if (Player.floating) "El video está en la ventana emergente" else "Elige un video de la izquierda"
-                g2.drawString(t, (width - g2.fontMetrics.stringWidth(t)) / 2, height / 2 + 26)
-                g2.font = Theme.font(13.5f); g2.color = Color(255, 255, 255, 200)
-                val t2 = if (Player.floating) "Toca \"Volver a la app\" para verlo aquí." else "Se verá aquí, con subtítulos si los quieres."
-                g2.drawString(t2, (width - g2.fontMetrics.stringWidth(t2)) / 2, height / 2 + 50)
-            }
+            Ico(if (Player.floating) Ico.Kind.SCREEN else Ico.Kind.PLAY, 64, Color(255, 255, 255, 230)).paintIcon(this, g2, width / 2 - 32, height / 2 - 70)
+            g2.font = Theme.font(17f, bold = true); g2.color = Color.WHITE
+            val t = if (Player.floating) "El video está en la ventana emergente" else "Elige un video"
+            g2.drawString(t, (width - g2.fontMetrics.stringWidth(t)) / 2, height / 2 + 26)
+            g2.font = Theme.font(13.5f); g2.color = Color(255, 255, 255, 200)
+            val t2 = if (Player.floating) "Para traerlo aquí, toca el botón de volver en el mini reproductor." else "Se verá en grande, con subtítulos debajo si los quieres."
+            g2.drawString(t2, (width - g2.fontMetrics.stringWidth(t2)) / 2, height / 2 + 50)
             g2.dispose()
         }
     }.apply { isOpaque = false }
-    private val popButton = Theme.button("Ventana emergente", Theme.Kind.SOFT, Ico.Kind.SCREEN) { Player.setFloating(!Player.floating) }
-    private val closeButton = Theme.button("Cerrar video", Theme.Kind.SOFT, Ico.Kind.CLOSE) { Player.close() }
-    private val nowPlaying = Theme.label("", 14f, Theme.TEXT, bold = true)
+    /** El video y, debajo, la franja de subtítulos. */
+    private val stage = object : JPanel(BorderLayout()) {
+        override fun paintComponent(g: Graphics) {
+            if (Player.playing && !Player.floating) { g.color = Color(0x0B, 0x0F, 0x13); g.fillRect(0, 0, width, height) }
+        }
+    }.apply { isOpaque = false; add(videoArea, BorderLayout.CENTER); add(SubtitleBar.strip, BorderLayout.SOUTH) }
+    private lateinit var head: JPanel
+    private lateinit var list: JScrollPane
     private val status = Theme.label("", 14f, Theme.MUTED)
     private val images = Executors.newFixedThreadPool(4) { Thread(it).apply { isDaemon = true } }
     private val tabRecommended = Theme.button("Recomendados", Theme.Kind.PRIMARY, Ico.Kind.STAR) { show(Tab.RECOMMENDED) }
     private val tabRecent = Theme.button("Recientes", Theme.Kind.SOFT, Ico.Kind.CLOCK) { show(Tab.RECENT) }
+    private val tabDocs = Theme.button("Documentales", Theme.Kind.SOFT, Ico.Kind.GLOBE) { show(Tab.DOCS) }
+    private val tabLive = Theme.button("En vivo", Theme.Kind.SOFT, Ico.Kind.MONITOR) { show(Tab.LIVE) }
+    private val tabBooks = Theme.button("Audiolibros", Theme.Kind.SOFT, Ico.Kind.MIC) { show(Tab.BOOKS) }
+    private val shown = mutableListOf<YouTube.Video>()
 
-    private enum class Tab { RECOMMENDED, RECENT, SEARCH }
+    private enum class Tab { RECOMMENDED, RECENT, DOCS, LIVE, BOOKS, SEARCH }
 
     init {
         isOpaque = false
         border = BorderFactory.createEmptyBorder(20, 24, 20, 24)
 
-        val head = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        head = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         val banner = Theme.Banner(BorderLayout(), Theme.PURPLE, Color(0x2A, 0x6F, 0x97)).apply { alignmentX = 0f }
         val bText = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         bText.add(Theme.label("Crece TV", 26f, Color.WHITE, bold = true, icon = Ico.Kind.LEAF))
@@ -82,19 +90,21 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         head.add(Theme.gap(12))
 
         val bar = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply { isOpaque = false; alignmentX = 0f }
-        bar.add(tabRecommended)
-        bar.add(tabRecent)
-        bar.add(Theme.gap(12))
         bar.add(search)
         bar.add(Theme.button("Buscar", icon = Ico.Kind.SEARCH) { run(search.text) })
         bar.add(Theme.button("Mis temas", Theme.Kind.SOFT, Ico.Kind.GEAR) { editTopics() })
         search.addActionListener { run(search.text) }
         head.add(bar)
         head.add(Theme.gap(10))
+        // Pestañas: lo productivo de tus temas (documentales, programas en vivo y audiolibros).
+        val tabs = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply { isOpaque = false; alignmentX = 0f }
+        for (b in listOf(tabRecommended, tabRecent, tabDocs, tabLive, tabBooks)) { b.font = Theme.font(13f, bold = true); tabs.add(b) }
+        head.add(tabs)
+        head.add(Theme.gap(10))
         add(head, BorderLayout.NORTH)
 
         val wrap = JPanel(BorderLayout(0, 10)).apply { isOpaque = false; add(status, BorderLayout.NORTH); add(results, BorderLayout.CENTER) }
-        val list = JScrollPane(object : JPanel(BorderLayout()), javax.swing.Scrollable {
+        list = JScrollPane(object : JPanel(BorderLayout()), javax.swing.Scrollable {
             init { isOpaque = false; add(wrap, BorderLayout.NORTH) }
             override fun getPreferredScrollableViewportSize() = preferredSize
             override fun getScrollableUnitIncrement(r: java.awt.Rectangle, o: Int, d: Int) = 20
@@ -107,20 +117,15 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             verticalScrollBar.unitIncrement = 20
         }
         // Videos a la izquierda; a la derecha el reproductor sobre un fondo de color.
-        val right = JPanel(BorderLayout(0, 8)).apply { isOpaque = false }
-        val tools = JPanel(BorderLayout(8, 0)).apply { isOpaque = false }
-        tools.add(nowPlaying, BorderLayout.CENTER)
-        tools.add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply { isOpaque = false; add(popButton); add(closeButton) }, BorderLayout.EAST)
-        right.add(tools, BorderLayout.NORTH)
-        right.add(stage, BorderLayout.CENTER)
+        // Al ver un video, el video ocupa toda la ventana (sin más videos alrededor).
         val body = JPanel(BorderLayout(16, 0)).apply { isOpaque = false }
         body.add(list, BorderLayout.WEST)
-        body.add(right, BorderLayout.CENTER)
+        body.add(stage, BorderLayout.CENTER)
         add(body, BorderLayout.CENTER)
 
-        Player.stage = stage
+        Player.stage = videoArea
         Player.onChange = { SwingUtilities.invokeLater { refreshPlayer() } }
-        stage.addComponentListener(object : java.awt.event.ComponentAdapter() {
+        videoArea.addComponentListener(object : java.awt.event.ComponentAdapter() {
             override fun componentResized(e: java.awt.event.ComponentEvent) = Player.place()
             override fun componentMoved(e: java.awt.event.ComponentEvent) = Player.place()
             override fun componentShown(e: java.awt.event.ComponentEvent) = Player.place()
@@ -145,19 +150,28 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             b.background = k.bg; b.foreground = k.fg; b.repaint()
         }
         paint(tabRecommended, tab == Tab.RECOMMENDED); paint(tabRecent, tab == Tab.RECENT)
+        paint(tabDocs, tab == Tab.DOCS); paint(tabLive, tab == Tab.LIVE); paint(tabBooks, tab == Tab.BOOKS)
     }
 
-    /** Recomendados: lo mejor de cada tema, mezclado. Recientes: lo más nuevo de tus temas. */
+    /**
+     * Recomendados: lo mejor de cada tema. Recientes: lo más nuevo. Documentales: documentales e investigaciones
+     * largas (más de 20 min). En vivo: programas y transmisiones en directo. Audiolibros: libros narrados completos.
+     */
     private fun show(tab: Tab) {
         mark(tab)
-        val recent = tab == Tab.RECENT
         val list = topics().shuffled().take(6)
-        load(if (recent) "Recientes de tus temas · ${list.joinToString(", ")}" else "Recomendados para ti · ${list.joinToString(", ")}",
-            "Cargando videos…") {
-            val lists = list.map { t -> try { YouTube.search(t, recent = recent).take(6) } catch (e: Exception) { Log.w("Crece TV $t: ${e.message}"); emptyList() } }
+        val (label, query) = when (tab) {
+            Tab.RECENT -> "Recientes de tus temas" to { t: String -> YouTube.search(t, recent = true) }
+            Tab.DOCS -> "Documentales e investigaciones" to { t: String -> YouTube.search("$t documental completo", long = true) }
+            Tab.LIVE -> "En vivo ahora" to { t: String -> YouTube.search(t, live = true) }
+            Tab.BOOKS -> "Audiolibros" to { t: String -> YouTube.search("$t audiolibro completo en español", long = true) }
+            else -> "Recomendados para ti" to { t: String -> YouTube.search(t) }
+        }
+        load("$label · ${list.joinToString(", ")}", "Cargando videos…") {
+            val lists = list.map { t -> try { query(t).take(6) } catch (e: Exception) { Log.w("Crece TV $t: ${e.message}"); emptyList() } }
             val mixed = mutableListOf<YouTube.Video>()
             for (i in 0 until 6) lists.forEach { l -> l.getOrNull(i)?.let { mixed += it } }
-            if (mixed.isEmpty()) throw RuntimeException("no llegaron videos")
+            if (mixed.isEmpty() && tab != Tab.LIVE) throw RuntimeException("no llegaron videos")
             mixed.distinctBy { it.id }
         }
     }
@@ -182,7 +196,8 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             SwingUtilities.invokeLater {
                 if (id != loadId) return@invokeLater
                 list.onSuccess { videos ->
-                    status.text = if (videos.isEmpty()) "No encontré videos sanos aquí. Prueba otro tema." else title
+                    status.text = if (videos.isEmpty()) "No encontré videos sanos aquí ahora. Prueba otra pestaña o tema." else title
+                    shown.clear(); shown += videos
                     videos.forEach { results.add(VideoCard(it)) }
                 }.onFailure { status.text = "No se pudieron cargar los videos (¿hay internet?): ${it.message}" }
                 results.revalidate(); results.repaint()
@@ -190,19 +205,17 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         }.apply { isDaemon = true }.start()
     }
 
-    /** El video se ve a la derecha, dentro de Crece TV. */
-    private var playingTitle = ""
-    private fun play(v: YouTube.Video) {
-        playingTitle = v.title
-        YouTube.play(v)
-    }
+    /** El video llena Crece TV; anterior/siguiente recorren la lista que se está viendo. */
+    private fun play(v: YouTube.Video) = YouTube.play(v, shown.toList())
 
     private fun refreshPlayer() {
-        val on = Player.playing
-        popButton.isVisible = on; closeButton.isVisible = on
-        popButton.text = if (Player.floating) "Volver a la app" else "Ventana emergente"
-        nowPlaying.text = if (on) playingTitle else "Reproductor"
-        stage.repaint()
+        val full = Player.playing && !Player.floating
+        head.isVisible = !full
+        list.isVisible = !full
+        border = if (full) BorderFactory.createEmptyBorder() else BorderFactory.createEmptyBorder(20, 24, 20, 24)
+        revalidate(); repaint()
+        videoArea.repaint()
+        SwingUtilities.invokeLater { Player.place() }
     }
 
     /** Tarjeta de un video: miniatura, título, canal y botones. */

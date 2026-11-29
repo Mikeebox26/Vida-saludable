@@ -39,6 +39,24 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - **Ajustes** solo se abren desde el ícono de Vida Saludable (escritorio, bandeja o menú Inicio); tras instalar o actualizar arranca con `--fondo`.
 - **Esfera de IA** (AiOrb.kt, Ai.kt, Listen.kt): esfera animada abajo a la derecha; clic = conversación escrita, "Hablar en vivo" (o clic derecho) = escucha con el reconocimiento de voz de Windows en español, responde con voz y vuelve a escuchar hasta "adiós". Usa Claude (claude-opus-5-5, esfuerzo bajo) con el SDK oficial anthropic-java y las mismas herramientas del conector (Assistant.TOOLS). Necesita una clave de API de Anthropic (console.anthropic.com, pago por uso), guardada solo en el PC y no respaldada en Google. Sin herramientas para apagar filtros, subir límites, incógnito ni desinstalar.
 
+## Windows: mini reproductor, subtítulos abajo, inicio de sesión e IA probada (2026-11-29, pedido de Mateo)
+
+- **Crece TV**: al tocar un video, el video llena toda la ventana (sin lista ni "más videos"). Sin controles de YouTube:
+  la página propia tapa el video y muestra botones con íconos al mover el ratón (volver, anterior, pausa/play,
+  siguiente, subtítulos, ventana emergente y barra de avance). En pausa el video se tapa para que no salgan las sugerencias de YouTube.
+- **Ventana emergente** = mini reproductor sin barra de título, siempre encima (se reafirma cada 1,5 s), con solo
+  volver a la app, anterior, pausa/play y siguiente. Se mueve arrastrando el video y se agranda con la esquina (16:9).
+- **Subtítulos fuera del video** (Captions.kt + SubtitleBar.kt): la app baja el texto de YouTube (cliente ANDROID_VR,
+  respaldo: página del video; traducidos con `tlang` si hace falta) y lo muestra en una franja debajo del video; con
+  la ventana emergente, en una barra pegada debajo que la sigue. Si YouTube no da el texto, vuelven a verse dentro del video.
+- **Pestañas nuevas**: Documentales (más de 20 min), En vivo (filtro de YouTube "en vivo") y Audiolibros, de los temas de "Mis temas".
+- **IA**: la causa de "No pude conectarme" era que Gemini rechaza (400) herramientas con `properties` vacío; ahora
+  esas herramientas van sin `parameters`. En 2.5 Flash se apaga el pensamiento (respuestas rápidas). Al pegar la clave
+  se hace una conversación de prueba real y, si falla, se muestra lo que dijo Google. Nuevo símbolo: burbuja de chat.
+- **Agenda**: se quitaron "Conectar con Google" y el enlace iCal; el calendario sale de la cuenta de Google.
+- **Inicio**: pantalla con imagen del propósito, correo y contraseña (cuenta local, PBKDF2) y "Iniciar con Google".
+  Google pide primero lo básico y después, en un segundo paso, el permiso del calendario. Facebook ya no aparece.
+
 ## Actualizaciones sin clave de GitHub (2026-11-29)
 - El repositorio es público: el celular y el computador ya **no piden token de GitHub**. `Releases.kt` (core) lee la última versión de la API sin clave y, si GitHub limita las consultas, de la redirección de github.com/<repo>/releases/latest. La descarga usa el enlace público `releases/download/<tag>/<archivo>`. Se quitaron el campo de token (Windows) y "Pegar clave de GitHub" (Android).
 - Asistente: la tarjeta para pegar la clave ya no se repite en cada mensaje.

@@ -88,18 +88,11 @@ object AiOrb {
     /** Desde el ícono del escritorio: muestra la esfera y abre la conversación. */
     fun openFromDesktop() = SwingUtilities.invokeLater { show(); SwingUtilities.invokeLater { openPanel() } }
 
-    /** Imagen de la esfera para el ícono del escritorio. */
+    /** Imagen del asistente para el ícono del escritorio. */
     fun iconImage(size: Int): java.awt.image.BufferedImage {
         val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        val r = size / 2f - 2
-        val c = size / 2f
-        g.paint = RadialGradientPaint(Point2D.Float(c - r * 0.3f, c - r * 0.4f), r * 1.7f, floatArrayOf(0f, 0.45f, 1f),
-            arrayOf(Color(255, 255, 255, 235), Color(0x9F, 0x7B, 0xFF), Color(0x1F, 0x8A, 0x9E)))
-        g.fillOval((c - r).toInt(), (c - r).toInt(), (r * 2).toInt(), (r * 2).toInt())
-        val s = (size * 0.42).toInt()
-        Ico(Ico.Kind.SPARKLE, s, Color(255, 255, 255, 230)).paintIcon(null, g, (c - s / 2f).toInt(), (c - s / 2f).toInt())
+        drawBadge(g, size / 2f, size / 2f, size / 2f - 2, Theme.GREEN, Theme.BLUE, State.IDLE, 0.0)
         g.dispose()
         return img
     }
@@ -127,22 +120,55 @@ object AiOrb {
             State.LISTENING -> Color(0x3D, 0xD6, 0xB0) to Color(0x1B, 0x5E, 0xC9)
             State.THINKING -> Color(0xB3, 0x8B, 0xFF) to Color(0x4B, 0x2A, 0x9E)
             State.SPEAKING -> Color(0x6E, 0xE7, 0xF9) to Color(0x6C, 0x3B, 0xD8)
-            State.IDLE -> Color(0x9F, 0x7B, 0xFF) to Color(0x1F, 0x8A, 0x9E)
+            State.IDLE -> Theme.GREEN to Theme.BLUE
         }
-        // Halo
         val halo = (base * 1.18).toFloat()
         g.paint = RadialGradientPaint(Point2D.Float(cx, cy), halo / 2, floatArrayOf(0.55f, 1f),
             arrayOf(Color(c1.red, c1.green, c1.blue, 90), Color(c1.red, c1.green, c1.blue, 0)))
         g.fillOval((cx - halo / 2).toInt(), (cy - halo / 2).toInt(), halo.toInt(), halo.toInt())
-        // Esfera con brillo que gira
-        val r = (base / 2).toFloat()
-        val hx = cx + (r * 0.35f * Math.cos(phase * 0.7)).toFloat()
-        val hy = cy - r * 0.35f + (r * 0.12f * Math.sin(phase * 0.9)).toFloat()
-        g.paint = RadialGradientPaint(Point2D.Float(hx, hy), r * 1.6f, floatArrayOf(0f, 0.45f, 1f),
-            arrayOf(Color(255, 255, 255, 235), c1, c2))
-        g.fillOval((cx - r).toInt(), (cy - r).toInt(), (r * 2).toInt(), (r * 2).toInt())
-        if (state == State.LISTENING) {
-            Ico(Ico.Kind.MIC, 24, Color(255, 255, 255, 220)).paintIcon(null, g, (cx - 12).toInt(), (cy - 12).toInt())
+        drawBadge(g, cx, cy, (base / 2).toFloat(), c1, c2, state, phase)
+    }
+
+    /**
+     * El símbolo del asistente: un círculo de color con una burbuja de conversación blanca. Dentro de la burbuja,
+     * tres puntos (que saltan mientras piensa), ondas de sonido mientras habla, o un micrófono mientras escucha.
+     */
+    private fun drawBadge(g: Graphics2D, cx: Float, cy: Float, r: Float, c1: Color, c2: Color, st: State, ph: Double) {
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.paint = java.awt.GradientPaint(cx - r, cy - r, c1, cx + r, cy + r, c2)
+        g.fill(java.awt.geom.Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2))
+        g.color = Color(255, 255, 255, 70)
+        g.stroke = java.awt.BasicStroke(maxOf(1.5f, r / 18f))
+        g.draw(java.awt.geom.Ellipse2D.Float(cx - r + 1, cy - r + 1, r * 2 - 2, r * 2 - 2))
+        if (st == State.LISTENING) {
+            val s = (r * 1.0f).toInt()
+            Ico(Ico.Kind.MIC, s, Color.WHITE).paintIcon(null, g, (cx - s / 2f).toInt(), (cy - s / 2f).toInt())
+            return
+        }
+        // Burbuja con colita abajo a la izquierda.
+        val bw = r * 1.12f; val bh = r * 0.80f
+        val bx = cx - bw / 2; val by = cy - bh / 2 - r * 0.06f
+        val bubble = java.awt.geom.Area(java.awt.geom.RoundRectangle2D.Float(bx, by, bw, bh, bh * 0.7f, bh * 0.7f))
+        bubble.add(java.awt.geom.Area(java.awt.geom.Path2D.Float().apply {
+            moveTo(bx + bw * 0.22f, by + bh * 0.8f); lineTo(bx + bw * 0.14f, by + bh + r * 0.24f); lineTo(bx + bw * 0.46f, by + bh * 0.9f); closePath()
+        }))
+        g.color = Color.WHITE
+        g.fill(bubble)
+        g.color = c2
+        val midY = by + bh / 2
+        if (st == State.SPEAKING) {
+            for (i in 0 until 4) {
+                val h = bh * (0.25f + 0.45f * Math.abs(Math.sin(ph * 3 + i * 1.3)).toFloat())
+                val w = bw * 0.09f
+                val x = cx - bw * 0.27f + i * bw * 0.18f
+                g.fill(java.awt.geom.RoundRectangle2D.Float(x, midY - h / 2, w, h, w, w))
+            }
+        } else {
+            val d = bw * 0.15f
+            for (i in -1..1) {
+                val jump = if (st == State.THINKING) (Math.max(0.0, Math.sin(ph * 4 - i * 0.9)) * bh * 0.18).toFloat() else 0f
+                g.fill(java.awt.geom.Ellipse2D.Float(cx + i * bw * 0.26f - d / 2, midY - d / 2 - jump, d, d))
+            }
         }
     }
 
@@ -320,15 +346,13 @@ object AiOrb {
             setState(State.THINKING, if (tool == "buscar_web") "Buscando en internet…" else "Usando: ${tool.replace('_', ' ')}…")
         }
     } catch (e: Exception) {
-        Log.w("IA: ${e.message}")
+        Log.w("IA: ${e.javaClass.simpleName} ${e.message}")
         val m = e.message.orEmpty()
-        val code = (e as? Gemini.ApiError)?.code ?: 0
         Ai.Reply(when {
-            code == 400 && m.contains("API key", true) -> "La clave de Gemini no sirve. Revísala y pégala de nuevo."
-            code == 403 || m.contains("401") || m.contains("authentication", true) -> "La clave de la IA no sirve. Revísala y pégala de nuevo."
-            code == 429 -> "Gemini dice que hice demasiadas preguntas seguidas. Espera un minuto y seguimos."
+            Ai.usesGemini -> Gemini.explain(e)
+            m.contains("401") || m.contains("authentication", true) -> "La clave de la IA no sirve. Revísala y pégala de nuevo."
             m.contains("credit", true) || m.contains("billing", true) -> "La cuenta de la IA no tiene saldo."
-            else -> "No pude conectarme con la IA (¿hay internet?)."
+            else -> "No pude hablar con la IA: ${m.ifBlank { e.javaClass.simpleName }}"
         })
     }
 

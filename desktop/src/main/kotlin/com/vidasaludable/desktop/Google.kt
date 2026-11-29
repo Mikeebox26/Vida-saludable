@@ -24,8 +24,10 @@ import java.util.Properties
  */
 object Google {
 
-    private const val SCOPES = "openid email https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/youtube.readonly " +
-        "https://www.googleapis.com/auth/calendar.readonly"
+    /** Al iniciar sesión solo se pide lo básico (correo y la carpeta privada de ajustes). */
+    private const val BASIC = "openid email profile https://www.googleapis.com/auth/drive.appdata"
+    /** Después, en un segundo paso, el permiso del calendario (y YouTube de solo lectura). */
+    private const val EXTRA = "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/youtube.readonly"
     private const val FILE_NAME = "vida-saludable-ajustes.properties"
 
     private val built: Properties by lazy {
@@ -41,7 +43,12 @@ object Google {
     // ---------- Inicio de sesión ----------
 
     /** Abre el navegador para elegir la cuenta y espera la respuesta (hasta 5 minutos). Devuelve el correo. */
-    fun signIn(): String {
+    fun signIn(): String = authorize(BASIC, extra = false)
+
+    /** Segundo paso: pide el permiso del calendario a la cuenta que ya inició sesión (conserva los otros permisos). */
+    fun grantCalendar(): String = authorize(EXTRA, extra = true)
+
+    private fun authorize(scopes: String, extra: Boolean): String {
         check(configured) { "Falta el ID de cliente de Google." }
         val verifier = random(48)
         val challenge = b64(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
@@ -50,10 +57,11 @@ object Google {
             server.soTimeout = 5 * 60_000
             val redirect = "http://127.0.0.1:${server.localPort}"
             val url = "https://accounts.google.com/o/oauth2/v2/auth?" + form(
-                "client_id" to clientId, "redirect_uri" to redirect, "response_type" to "code", "scope" to SCOPES,
+                "client_id" to clientId, "redirect_uri" to redirect, "response_type" to "code", "scope" to scopes,
                 "code_challenge" to challenge, "code_challenge_method" to "S256", "state" to state,
-                "access_type" to "offline", "prompt" to "consent select_account",
-            )
+                "access_type" to "offline", "include_granted_scopes" to "true",
+                "prompt" to if (extra) "consent" else "consent select_account",
+            ) + (if (extra && Config.googleEmail.isNotBlank()) "&login_hint=" + URLEncoder.encode(Config.googleEmail, "UTF-8") else "")
             Win.openUrl(url)
             val code = server.accept().use { s ->
                 val first = s.getInputStream().bufferedReader().readLine() ?: ""

@@ -40,15 +40,53 @@ object Gemini {
         val chat = (listOf(Config.geminiModel) + FALLBACK_MODELS).firstOrNull { it in names }
             ?: names.filter { it.startsWith("gemini") && it.contains("flash") && !it.contains("tts") && !it.contains("image") && !it.contains("live") }.maxOrNull()
             ?: FALLBACK_MODELS.first()
+        val oldKey = Config.geminiKey; val oldModel = Config.geminiModel
         Config.geminiKey = key
         Config.geminiModel = chat
+        // Prueba de verdad: una conversación con las herramientas de la app, igual que en la esfera.
+        val hello = try {
+            Ai.GeminiChat().send("Hola, responde solo: listo").text
+        } catch (e: Exception) {
+            Log.w("prueba de Gemini: ${e.message}")
+            Config.geminiKey = oldKey; Config.geminiModel = oldModel
+            return "La clave abre Gemini, pero la conversación falló. " + explain(e)
+        }
+        Log.w("prueba de Gemini con $chat: ${hello.take(40)}")
         val voice = TTS_MODEL in names
         Config.aiNaturalVoice = voice
         Config.showOrb = true
         AiOrb.show()
         AiOrb.keyChanged()
-        return "¡Asistente listo! Usa $chat" + (if (voice) " con voz natural" else "") +
+        return "¡Asistente listo y probado! Usa $chat" + (if (voice) " con voz natural" else "") +
             ". Puedes escribirle o hablarle desde la esfera abajo a la derecha, buscar en internet y, si lo activas, que vea tu pantalla."
+    }
+
+    /**
+     * Ajustes de conversación: respuestas cortas y rápidas. En los modelos 2.5 Flash se apaga el "pensamiento"
+     * (si no, tarda mucho y gasta la respuesta pensando).
+     */
+    fun chatConfig(): Map<String, Any?> = mapOf("temperature" to 0.8, "maxOutputTokens" to 2048)
+
+    /** En 2.5 Flash apaga el pensamiento (en otros modelos no se toca, porque no todos lo aceptan). */
+    private fun tuned(body: Map<String, Any?>, model: String): Map<String, Any?> {
+        if (!model.startsWith("gemini-2.5-flash")) return body
+        val cfg = (body["generationConfig"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }.orEmpty()
+        return body + ("generationConfig" to cfg + ("thinkingConfig" to mapOf("thinkingBudget" to 0)))
+    }
+
+    /** Explica un error de Gemini en palabras simples, con lo que dijo Google. */
+    fun explain(e: Throwable): String {
+        val code = (e as? ApiError)?.code ?: 0
+        val m = e.message.orEmpty()
+        return when {
+            code == 400 && m.contains("API key", true) -> "La clave de Gemini no sirve. Revísala y pégala de nuevo."
+            code == 401 || code == 403 -> "Google no aceptó la clave ($m). Revisa que la copiaste completa."
+            code == 429 -> "Gemini dice que se acabó el uso gratis por ahora. Espera un minuto y seguimos."
+            code in 400..599 -> "Gemini respondió con un error $code: $m"
+            e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
+                "No pude llegar a Gemini (${e.javaClass.simpleName}). Revisa el internet."
+            else -> "No pude hablar con Gemini: ${m.ifBlank { e.javaClass.simpleName }}"
+        }
     }
 
     /** POST a un modelo; si el modelo elegido ya no existe (404), prueba los de respaldo. */
@@ -57,7 +95,7 @@ object Gemini {
         var last: Exception? = null
         for (m in models) {
             try {
-                return post(m, body)
+                return post(m, tuned(body, m))
             } catch (e: ApiError) {
                 last = e
                 if (e.code != 404) throw e

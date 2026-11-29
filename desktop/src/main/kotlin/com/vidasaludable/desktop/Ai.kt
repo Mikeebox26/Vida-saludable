@@ -135,8 +135,10 @@ object Ai {
     // ---------- Gemini ----------
 
     private val geminiTools: List<Map<String, Any?>> by lazy {
+        // Gemini rechaza (error 400) un objeto de parámetros vacío: las herramientas sin datos van sin "parameters".
         val decl = Assistant.TOOLS.map { t ->
-            mapOf(
+            if (t.params.isEmpty()) mapOf("name" to t.name, "description" to t.description)
+            else mapOf(
                 "name" to t.name,
                 "description" to t.description,
                 "parameters" to mapOf(
@@ -170,7 +172,7 @@ object Ai {
                         "systemInstruction" to mapOf("parts" to listOf(mapOf("text" to systemPrompt()))),
                         "contents" to history.toList(),
                         "tools" to geminiTools,
-                        "generationConfig" to mapOf("temperature" to 0.8, "maxOutputTokens" to 1200),
+                        "generationConfig" to Gemini.chatConfig(),
                     ))
                     val content = Gemini.content(resp)
                     val parts = Gemini.parts(resp)

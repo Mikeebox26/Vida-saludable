@@ -55,7 +55,7 @@ object Assistant {
             "agenda" -> {
                 val z = ZoneId.systemDefault()
                 val f = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, h:mm a", es)
-                if (Config.icsUrl.isBlank()) "La agenda no está conectada (falta el enlace iCal en Vida Saludable > Agenda)."
+                if (!Google.calendarReady && Config.icsUrl.isBlank()) "La agenda todavía no está conectada: se conecta al iniciar sesión con Google."
                 else Agenda.upcoming.take(15).joinToString("\n") { "${f.format(it.begin.atZone(z))}: ${it.title}" }
                     .ifEmpty { "No hay asuntos en los próximos 7 días." }
             }

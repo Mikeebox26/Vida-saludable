@@ -165,13 +165,14 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         val z = ZoneId.systemDefault()
         val fmt = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, h:mm a", Locale.forLanguageTag("es"))
         agendaText.text = when {
-            !Google.calendarReady && Config.icsUrl.isBlank() -> "Todavía no conectaste tu calendario. Toca \"Conectar con Google\" arriba."
+            !Google.calendarReady && Config.icsUrl.isBlank() -> "Tu agenda aparecerá aquí cuando inicies sesión con Google."
             Agenda.lastError != null -> Agenda.lastError
             Agenda.upcoming.isEmpty() -> "No hay eventos con hora en los próximos 7 días (o se está leyendo el calendario)."
             else -> Agenda.upcoming.joinToString("\n") { "•  ${fmt.format(it.begin.atZone(z))}  —  ${it.title}" }
         }
         accountLabel.text = when {
             Google.signedIn -> "Sesión iniciada: ${Config.googleEmail}"
+            Config.accountSignedIn -> "Sesión iniciada: ${Config.accountEmail} (cuenta de este computador; con Google tus ajustes se guardan en la nube)"
             Config.facebookName.isNotBlank() -> "Sesión con Facebook: ${Config.facebookName} (para guardar tus ajustes en la nube, inicia también con Google)"
             Google.configured -> "Sin iniciar sesión"
             else -> "Falta el ID de cliente de Google (ver abajo)"
@@ -416,53 +417,20 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         val p = page("Agenda de Google Calendar",
             "Cada evento con hora abre una alarma a pantalla completa con voz. El check se habilita a los " +
                 "${Shared.EVENT_WAIT_MS / 60000} minutos y la voz lo recuerda cada ${Shared.REMIND_MS / 60000} minutos.")
+        // La agenda sale sola de la cuenta de Google con la que se inició sesión (sin enlaces ni botones de conectar).
         val gcal = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        gcal.add(Theme.label("Conectar con tu cuenta de Google", 17f, Theme.GREEN_DARK, bold = true, icon = Ico.Kind.CALENDAR))
-        val gcalState = Theme.label("", 13.5f, Theme.MUTED)
-        fun refreshGcal() {
-            gcalState.text = when {
-                Google.calendarReady -> "Conectado: se lee el calendario de ${Config.googleEmail} (solo lectura)."
-                Google.signedIn -> "Sesión iniciada, pero falta el permiso del calendario. Toca el botón y marca \"Ver tus calendarios\"."
-                else -> "Inicia sesión con Google y acepta el permiso de ver tu calendario. No hay que pegar enlaces."
-            }
-        }
-        refreshGcal()
-        gcal.add(gcalState)
+        gcal.add(Theme.label("Tu calendario", 17f, Theme.GREEN_DARK, bold = true, icon = Ico.Kind.CALENDAR))
+        gcal.add(Theme.label(when {
+            Google.calendarReady -> "Se lee el calendario de ${Config.googleEmail}."
+            Google.signedIn -> "Falta el permiso del calendario: se pide al iniciar sesión con Google."
+            else -> "Se conecta solo cuando inicias sesión con Google."
+        }, 13.5f, Theme.MUTED))
         gcal.add(Theme.gap(8))
-        gcal.add(row(Theme.button("Conectar con Google", icon = Ico.Kind.USER) {
-            googleSignIn()
-            // El inicio de sesión corre aparte; se revisa el estado unos segundos después.
-            javax.swing.Timer(4000) { refreshGcal(); Agenda.refresh() }.apply { isRepeats = true; start() }
-                .let { t -> javax.swing.Timer(300_000) { t.stop() }.apply { isRepeats = false; start() } }
+        gcal.add(row(Theme.button("Probar alarma", Theme.Kind.BLUE, Ico.Kind.ALARM) {
+            val now = java.time.Instant.now()
+            AlarmWindow.open(Ics.Event("prueba", "Prueba de la alarma", "", "Así se verá cada evento de tu agenda.", now, now.plusSeconds(1800)))
         }))
         p.add(gcal)
-        p.add(Theme.gap(14))
-        val connect = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        connect.add(Theme.label("Otra opción: enlace iCal secreto", 17f, Theme.GREEN_DARK, bold = true))
-        connect.add(Theme.text(
-            "Abre calendar.google.com en el computador → Configuración (rueda dentada) → elige tu calendario a la izquierda → " +
-                "\"Integrar el calendario\" → copia la \"Dirección secreta en formato iCal\" y pégala aquí. Ese enlace es privado: no lo compartas."
-        ))
-        val url = Theme.field(Config.icsUrl)
-        connect.add(url)
-        connect.add(Theme.gap(8))
-        connect.add(row(
-            Theme.button("Guardar enlace") {
-                val new = url.text.trim()
-                if (Config.icsUrl.isNotBlank() && new != Config.icsUrl && !Pin.ask(this, "Cambiar la agenda pide PIN")) {
-                    url.text = Config.icsUrl; return@button
-                }
-                Config.icsUrl = new
-                Agenda.refresh()
-                agendaText.text = "Leyendo el calendario…"
-            },
-            Theme.button("Abrir Google Calendar", Theme.Kind.SOFT) { Win.openUrl("https://calendar.google.com/calendar/r/settings") },
-            Theme.button("Probar alarma", Theme.Kind.BLUE) {
-                val now = java.time.Instant.now()
-                AlarmWindow.open(Ics.Event("prueba", "Prueba de la alarma", "", "Así se verá cada evento de tu agenda.", now, now.plusSeconds(1800)))
-            },
-        ))
-        p.add(connect)
         p.add(Theme.gap(14))
         val list = Theme.Card(BorderLayout()).apply {
             add(Theme.label("Próximos eventos", 17f, Theme.GREEN_DARK, bold = true), BorderLayout.NORTH)
@@ -528,7 +496,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         p.add(appearanceCard())
         p.add(Theme.gap(14))
         val g = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        g.add(Theme.label("Cuenta de Google", 17f, Theme.GREEN_DARK, bold = true))
+        g.add(Theme.label("Tu cuenta", 17f, Theme.GREEN_DARK, bold = true))
         g.add(Theme.gap(6))
         g.add(accountLabel)
         g.add(backupLabel)
@@ -541,7 +509,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
                 google("Trayendo tus ajustes…") { if (Google.restore()) "Ajustes recuperados." else "Todavía no hay ajustes guardados en esta cuenta." }
             },
             Theme.button("Cerrar sesión", Theme.Kind.DANGER) {
-                if (Pin.ask(this, "Cerrar sesión pide PIN")) { Google.signOut(); refresh() }
+                if (Pin.ask(this, "Cerrar sesión pide PIN")) { Google.signOut(); Account.signOut(); refresh() }
             },
         ))
         g.add(Theme.gap(8))
@@ -654,7 +622,10 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             val email = Google.signIn()
             // Si la cuenta ya tenía ajustes, se avisa; si no, se guardan los de este computador.
             try { Google.backup() } catch (_: Exception) {}
-            "Sesión iniciada con $email. Tus ajustes quedaron guardados en tu cuenta."
+            // Segundo paso: el permiso del calendario.
+            val cal = try { Google.grantCalendar(); Agenda.refresh(); Google.calendarReady } catch (_: Exception) { false }
+            "Sesión iniciada con $email. Tus ajustes quedaron guardados en tu cuenta." +
+                if (cal) " Tu calendario quedó conectado." else " Falta el permiso del calendario."
         }
     }
 
