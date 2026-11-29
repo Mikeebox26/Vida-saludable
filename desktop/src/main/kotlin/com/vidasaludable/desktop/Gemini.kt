@@ -13,7 +13,12 @@ import java.util.Base64
 object Gemini {
 
     private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
-    private val FALLBACK_MODELS = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash")
+    /** Respaldo si el modelo elegido no existe o está saturado: otros Flash y los Flash-Lite (casi nunca saturados). */
+    private val FALLBACK_MODELS = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.0-flash", "gemini-2.0-flash-lite")
+
+    /** Google está saturado o hubo un fallo pasajero: vale la pena reintentar u otro modelo. */
+    fun busy(e: Throwable) = (e as? ApiError)?.code in setOf(429, 500, 502, 503, 504) ||
+        e is java.net.SocketTimeoutException || e.message.orEmpty().contains("overloaded", true) || e.message.orEmpty().contains("high demand", true)
     private const val TTS_MODEL = "gemini-2.5-flash-preview-tts"
 
     val ready get() = Config.geminiKey.isNotBlank()
@@ -48,6 +53,12 @@ object Gemini {
             Ai.GeminiChat().send("Hola, responde solo: listo").text
         } catch (e: Exception) {
             Log.w("prueba de Gemini: ${e.message}")
+            if (busy(e)) {
+                // La clave sí sirve (Google la aceptó); solo está saturado ahora. Se deja guardada.
+                Config.showOrb = true; AiOrb.show(); AiOrb.keyChanged()
+                return "Tu clave funciona y quedó guardada, pero Gemini está saturado en este momento. " +
+                    "La esfera ya está lista: escríbele en un minuto."
+            }
             Config.geminiKey = oldKey; Config.geminiModel = oldModel
             return "La clave abre Gemini, pero la conversación falló. " + explain(e)
         }
@@ -81,7 +92,10 @@ object Gemini {
         return when {
             code == 400 && m.contains("API key", true) -> "La clave de Gemini no sirve. Revísala y pégala de nuevo."
             code == 401 || code == 403 -> "Google no aceptó la clave ($m). Revisa que la copiaste completa."
-            code == 429 -> "Gemini dice que se acabó el uso gratis por ahora. Espera un minuto y seguimos."
+            code == 429 && (m.contains("quota", true) || m.contains("exhausted", true)) ->
+                "Se acabó el uso gratis de Gemini por ahora (cuota de tu clave). Espera un rato o mañana se renueva."
+            busy(e) -> "Gemini está saturado en este momento (mucha gente usándolo). Probé de nuevo y con otros modelos, " +
+                "pero todos estaban ocupados. Inténtalo en un minuto."
             code in 400..599 -> "Gemini respondió con un error $code: $m"
             e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
                 "No pude llegar a Gemini (${e.javaClass.simpleName}). Revisa el internet."
@@ -93,13 +107,24 @@ object Gemini {
     fun generate(body: Map<String, Any?>, model: String = Config.geminiModel): Map<*, *> {
         val models = (listOf(model) + FALLBACK_MODELS).distinct()
         var last: Exception? = null
-        for (m in models) {
-            try {
-                return post(m, tuned(body, m))
-            } catch (e: ApiError) {
-                last = e
-                if (e.code != 404) throw e
+        // Dos vueltas: si todos los modelos están saturados, se espera un poco y se intenta otra vez.
+        for (round in 0 until 2) {
+            for (m in models) {
+                // Con el modelo principal, un reintento corto antes de pasar al siguiente.
+                for (attempt in 0 until (if (m == model) 2 else 1)) {
+                    try {
+                        return post(m, tuned(body, m))
+                    } catch (e: Exception) {
+                        last = e
+                        val code = (e as? ApiError)?.code ?: 0
+                        if (code == 404 || (code == 400 && e.message.orEmpty().contains("model", true) && !e.message.orEmpty().contains("API key", true))) break
+                        if (!busy(e)) throw e
+                        Log.w("Gemini $m ocupado ($code): ${e.message?.take(80)}")
+                        if (attempt == 0 && m == model) Thread.sleep(1500)
+                    }
+                }
             }
+            if (round == 0) Thread.sleep(4000)
         }
         throw last ?: ApiError(0, "sin modelo")
     }
@@ -108,7 +133,7 @@ object Gemini {
         val c = URI("$BASE$model:generateContent").toURL().openConnection() as HttpURLConnection
         c.requestMethod = "POST"
         c.doOutput = true
-        c.connectTimeout = 20000; c.readTimeout = 90000
+        c.connectTimeout = 15000; c.readTimeout = 45000
         c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         c.setRequestProperty("x-goog-api-key", Config.geminiKey)
         c.outputStream.use { it.write(Json.write(body).toByteArray(Charsets.UTF_8)) }

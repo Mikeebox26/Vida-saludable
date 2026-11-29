@@ -60,7 +60,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         contentPane.background = Theme.BG
 
         val side = JPanel().apply {
-            background = Theme.GREEN_DARK
+            background = Theme.DEEP
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = BorderFactory.createEmptyBorder(22, 12, 22, 12)
             preferredSize = Dimension(230, 0)
@@ -84,7 +84,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         section("cuenta", Ico.Kind.GEAR, "Configuración", accountTab())
         side.add(javax.swing.Box.createVerticalGlue())
         side.add(JLabel("Protección siempre encendida").apply {
-            font = Theme.font(12f); foreground = Color(0x9F, 0xD9, 0xBE); alignmentX = 0f
+            font = Theme.font(12f); foreground = Theme.MINT; alignmentX = 0f
             border = BorderFactory.createEmptyBorder(0, 10, 0, 0)
         })
 
@@ -137,7 +137,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             val g2 = g.create() as java.awt.Graphics2D
             g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
             if (selected || hover) {
-                g2.color = if (selected) Theme.GREEN else Color(0x22, 0x5E, 0x4B)
+                g2.color = if (selected) Theme.GREEN else Theme.HOVER
                 g2.fillRoundRect(0, 0, width, height, 14, 14)
             }
             if (selected) { g2.color = Theme.MINT; g2.fillRoundRect(0, 8, 5, height - 16, 4, 4) }

@@ -73,7 +73,8 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
                     g2.drawImage(img, (width - w) / 2, (height - h) / 2, w, h, null)
                     g2.color = Color(0, 0, 0, 70); g2.fillRect(0, 0, width, height)
                 } else {
-                    g2.paint = GradientPaint(0f, 0f, Color(0x0F, 0x3B, 0x2F), width.toFloat(), height.toFloat(), Color(0x0B, 0x1F, 0x2E))
+                    // Los colores del tema elegido en Configuración (el mismo de toda la app).
+                    g2.paint = GradientPaint(0f, 0f, Theme.DEEP, width.toFloat(), height.toFloat(), Theme.DEEPEST)
                     g2.fillRect(0, 0, width, height)
                     g2.color = Color(255, 255, 255, 10)
                     g2.fillOval(width - 700, -300, 1000, 1000)
@@ -104,8 +105,11 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
             add(JMenuItem("Buscar actualizaciones de Vida Saludable").apply { addActionListener { Updater.checkFromButton(this@DesktopWindow) } })
             addSeparator()
             add(JMenuItem("Cambiar fondo…").apply { addActionListener { chooseWallpaper() } })
-            add(JMenuItem("Usar el fondo de Windows").apply { addActionListener {
+            add(JMenuItem("Usar los colores de Vida Saludable").apply { addActionListener {
                 Config.deskWallpaper = ""; wallpaper = wallpaperImage(); repaint()
+            } })
+            add(JMenuItem("Usar el fondo de Windows").apply { addActionListener {
+                Config.deskWallpaper = "windows"; wallpaper = wallpaperImage(); repaint()
             } })
         }
         iconsArea.componentPopupMenu = menu
@@ -454,10 +458,13 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
     }
 
     companion object {
-        /** El fondo elegido en Vida Saludable o, si no hay, el fondo de pantalla actual de Windows. */
+        /** Por defecto, los colores del tema (null). También: una imagen elegida o el fondo de Windows. */
         private fun wallpaperImage(): Image? {
-            Config.deskWallpaper.takeIf { it.isNotBlank() }?.let { f ->
-                try { ImageIO.read(File(f))?.let { return it } } catch (_: Exception) {}
+            val choice = Config.deskWallpaper
+            if (choice.isBlank()) return null
+            if (choice != "windows") {
+                try { ImageIO.read(File(choice))?.let { return it } } catch (_: Exception) {}
+                return null
             }
             if (!Win.isWindows) return null
             return try {
