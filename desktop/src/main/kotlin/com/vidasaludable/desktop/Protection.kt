@@ -1,12 +1,14 @@
 package com.vidasaludable.desktop
 
+import com.vidasaludable.app.Blocklist
 import com.vidasaludable.app.DnsFilter
 import java.io.File
 
 /**
  * Las reglas de Windows que hacen lo mismo que el celular:
- * - Navegadores (Chrome, Brave, Edge, Firefox): sin incógnito ni invitado, SafeSearch y YouTube restringido
- *   obligatorios y sin DNS cifrado (que se saltaría el filtro). Son políticas oficiales de cada navegador.
+ * - Navegadores (Chrome, Brave, Edge, Firefox): incógnito inhabilitado (la opción sale gris), sin invitado,
+ *   SafeSearch y YouTube restringido obligatorios, sin DNS cifrado (que se saltaría el filtro) y la lista de
+ *   sitios bloqueados dentro del propio navegador. Son políticas oficiales de cada navegador.
  * - DNS del computador apuntando al filtro (127.0.0.1) y, si la app está cerrada, al DNS familiar.
  * - Inicio automático con permisos de administrador (tarea programada) que la vuelve a abrir cada minuto.
  */
@@ -44,23 +46,53 @@ object Protection {
 
     const val TASK = "VidaSaludable"
 
+    /** Lista de sitios bloqueados dentro de cada navegador (además del DNS). */
+    private val URL_BLOCKLISTS = listOf("$CHROME\\URLBlocklist", "$BRAVE\\URLBlocklist", "$EDGE\\URLBlocklist")
+    private const val FIREFOX_BLOCK = "$FIREFOX\\WebsiteFilter\\Block"
+
     /** Pone (o vuelve a poner) todas las reglas. Se llama al abrir y cada 5 minutos. */
     @Synchronized fun apply(localDns: Boolean) {
         if (!Win.isWindows) return
-        for (p in POLICIES) {
-            val now = Win.run("reg", "query", p.key, "/v", p.name, timeoutSec = 10).out
-            if (!now.contains(p.value, ignoreCase = true) || !now.contains(p.name)) {
-                Win.run("reg", "add", p.key, "/v", p.name, "/t", p.type, "/d", p.value, "/f", timeoutSec = 10)
-            }
-        }
+        importPolicies()
         setDns(localDns)
         Win.exePath()?.let { registerTask(it) }
+    }
+
+    /** Todas las reglas de los navegadores en un solo archivo .reg (rápido y de una vez). */
+    private fun importPolicies() {
+        val sb = StringBuilder("Windows Registry Editor Version 5.00\r\n\r\n")
+        fun hkey(k: String) = k.replaceFirst("HKLM", "HKEY_LOCAL_MACHINE")
+        fun str(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        for ((key, list) in POLICIES.groupBy { it.key }) {
+            sb.append("[${hkey(key)}]\r\n")
+            for (p in list) {
+                val value = if (p.type == DWORD) "dword:%08x".format(p.value.toInt()) else str(p.value)
+                sb.append("${str(p.name)}=$value\r\n")
+            }
+            sb.append("\r\n")
+        }
+        val sites = Blocklist.BLOCKED_SITES
+        for (key in URL_BLOCKLISTS) {
+            sb.append("[-${hkey(key)}]\r\n\r\n[${hkey(key)}]\r\n")
+            sites.forEachIndexed { i, d -> sb.append("${str((i + 1).toString())}=${str(d)}\r\n") }
+            sb.append("\r\n")
+        }
+        sb.append("[-${hkey(FIREFOX_BLOCK)}]\r\n\r\n[${hkey(FIREFOX_BLOCK)}]\r\n")
+        sites.flatMap { listOf("*://$it/*", "*://*.$it/*") }
+            .forEachIndexed { i, d -> sb.append("${str((i + 1).toString())}=${str(d)}\r\n") }
+        sb.append("\r\n")
+        val f = File(Config.dir, "reglas.reg")
+        f.writeText("\uFEFF" + sb, Charsets.UTF_16LE)
+        val r = Win.run("reg", "import", f.absolutePath, timeoutSec = 30)
+        if (r.code != 0) Log.w("reg import: ${r.out}")
+        f.delete()
     }
 
     /** Quita todo (solo con PIN). */
     @Synchronized fun remove() {
         if (!Win.isWindows) return
         for (p in POLICIES) Win.run("reg", "delete", p.key, "/v", p.name, "/f", timeoutSec = 10)
+        for (k in URL_BLOCKLISTS + FIREFOX_BLOCK) Win.run("reg", "delete", k, "/f", timeoutSec = 10)
         Win.powershell(
             "Get-NetAdapter | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex \$_.ifIndex -ResetServerAddresses }; Clear-DnsClientCache"
         )

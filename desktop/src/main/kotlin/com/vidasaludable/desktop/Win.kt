@@ -81,6 +81,16 @@ object Win {
         }
     }
 
+    /** Abre una página en el navegador del usuario (sin permisos de administrador). */
+    fun openUrl(url: String) {
+        try {
+            if (isWindows) ProcessBuilder("explorer.exe", url).start()
+            else java.awt.Desktop.getDesktop().browse(java.net.URI(url))
+        } catch (e: Exception) {
+            Log.w("No se pudo abrir $url: ${e.message}")
+        }
+    }
+
     /** Cierra el programa y todas sus ventanas (como "Finalizar tarea"). */
     fun kill(exe: String) {
         if (exe.isBlank()) return

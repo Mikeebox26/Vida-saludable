@@ -28,3 +28,23 @@ tasks.jar { archiveVersion.set("") }
 
 dependencies { testImplementation(kotlin("test")) }
 tasks.test { useJUnitPlatform() }
+
+// ID de cliente de Google para "Iniciar sesión con Google" (secretos de GitHub; si faltan, se puede pegar en la app).
+val googleProps = layout.buildDirectory.dir("generated/google")
+val writeGoogle by tasks.registering {
+    val id = System.getenv("GOOGLE_CLIENT_ID") ?: ""
+    val secret = System.getenv("GOOGLE_CLIENT_SECRET") ?: ""
+    val key = System.getenv("YOUTUBE_API_KEY") ?: ""
+    val version = System.getenv("VS_VERSION") ?: "0.2.0"
+    inputs.property("id", id)
+    inputs.property("key", key)
+    inputs.property("version", version)
+    inputs.property("secret", secret)
+    outputs.dir(googleProps)
+    doLast {
+        val f = googleProps.get().file("google.properties").asFile
+        f.parentFile.mkdirs()
+        f.writeText("client_id=$id\nclient_secret=$secret\napi_key=$key\nversion=$version\n")
+    }
+}
+sourceSets.main { resources.srcDir(writeGoogle) }

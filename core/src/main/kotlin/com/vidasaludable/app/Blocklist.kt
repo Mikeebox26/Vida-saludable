@@ -48,6 +48,9 @@ object Blocklist {
         "milf", "nudes", "escort", "hentai", "xvideos", "onlyfan", "nsfw", "camgirl", "sexcam", "stripchat",
     )
 
+    /** Dominios bloqueados (sin los servidores de DNS cifrado), para las reglas de los navegadores del computador. */
+    val BLOCKED_SITES: List<String> get() = blockedDomains.filter { !it.contains("dns") && it != "one.one.one.one" && it != "use-application-dns.net" }.sorted()
+
     fun isBlocked(host: String): Boolean {
         val h = host.lowercase().trimEnd('.')
         var d = h
