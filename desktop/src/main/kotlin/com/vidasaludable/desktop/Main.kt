@@ -79,7 +79,7 @@ fun main(args: Array<String>) {
         w.desktop = desk
         UiHooks.openSettings = { SwingUtilities.invokeLater { w.showWindow() } }
         UiHooks.showDesktop = { SwingUtilities.invokeLater { desk.showDesktop() } }
-        // Lo primero: iniciar sesión o registrarse (con Google o Facebook).
+        // Lo primero: iniciar sesión (correo y contraseña, o Google).
         if (!background && Welcome.needed) Welcome.show(null)
         if (!Config.hasPin) {
             w.isVisible = true

@@ -188,6 +188,18 @@ object Config {
         get() = get("google_correo") ?: ""
         set(v) = set("google_correo", v.ifEmpty { null })
 
+    /** Cuenta propia de la app (correo y contraseña) en este computador. La contraseña se guarda como huella PBKDF2. */
+    var accountEmail: String
+        get() = get("cuenta_correo") ?: ""
+        set(v) = set("cuenta_correo", v.trim().lowercase().ifEmpty { null })
+    var accountHash: String
+        get() = get("cuenta_huella") ?: ""
+        set(v) = set("cuenta_huella", v.ifEmpty { null })
+    /** Hay sesión abierta con la cuenta propia (se cierra con "Cerrar sesión"). */
+    var accountSignedIn: Boolean
+        get() = get("cuenta_sesion") == "si"
+        set(v) = set("cuenta_sesion", if (v) "si" else null)
+
     /** Cuenta de Facebook con la que inició sesión (solo nombre y correo). */
     var facebookName: String
         get() = get("facebook_nombre") ?: ""

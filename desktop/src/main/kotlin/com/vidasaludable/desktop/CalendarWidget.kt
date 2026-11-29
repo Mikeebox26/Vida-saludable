@@ -78,7 +78,7 @@ class CalendarWidget : Theme.Card(BorderLayout(0, 10)) {
         val z = ZoneId.systemDefault()
         val fmt = DateTimeFormatter.ofPattern("EEE d · h:mm a", es)
         val next = Agenda.upcoming.take(5)
-        if (next.isEmpty()) list.add(Theme.text(if (Config.icsUrl.isBlank()) "Conecta tu Google Calendar en \"Agenda\"." else "Sin asuntos próximos."))
+        if (next.isEmpty()) list.add(Theme.text(if (!Google.calendarReady && Config.icsUrl.isBlank()) "Tu agenda aparece al iniciar sesión con Google." else "Sin asuntos próximos."))
         for (e in next) {
             list.add(Theme.label(fmt.format(e.begin.atZone(z)), 12f, Theme.GREEN, bold = true, icon = Ico.Kind.CLOCK))
             list.add(Theme.label("   " + e.title.take(38), 13.5f, Theme.TEXT))
