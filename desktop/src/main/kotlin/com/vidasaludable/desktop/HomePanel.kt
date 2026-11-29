@@ -64,14 +64,15 @@ class HomePanel : JPanel(BorderLayout(0, 16)) {
         bar.add(javax.swing.Box.createHorizontalStrut(16))
         bar.add(Theme.label("Buscar:", 14f, Theme.MUTED))
         bar.add(search)
-        bar.add(Theme.button("Actualizar", Theme.Kind.SOFT) { reload() })
+        bar.add(Theme.button("Recargar programas", Theme.Kind.SOFT) { reload() })
+        bar.add(Theme.button("Buscar actualizaciones", Theme.Kind.BLUE, Ico.Kind.ARROW_RIGHT) { Updater.checkFromButton(this) })
         top.add(Theme.gap(8))
         top.add(bar)
         add(top, BorderLayout.NORTH)
 
         val gridWrap = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         browsersRow.alignmentX = 0f; grid.alignmentX = 0f; status.alignmentX = 0f
-        gridWrap.add(Theme.label("🌐 Navegadores", 15f, Theme.GREEN_DARK, bold = true))
+        gridWrap.add(Theme.label("Navegadores", 15f, Theme.GREEN_DARK, bold = true, icon = Ico.Kind.GLOBE))
         gridWrap.add(Theme.gap(6))
         gridWrap.add(browsersRow)
         gridWrap.add(Theme.gap(14))
@@ -128,7 +129,7 @@ class HomePanel : JPanel(BorderLayout(0, 16)) {
             "Próximo: ${e.title}  ·  " + DateTimeFormatter.ofPattern("EEE h:mm a", Locale.forLanguageTag("es")).format(e.begin.atZone(ZoneId.systemDefault()))
         val r = Config.researchMode && Config.protectionOn
         researchBox.isVisible = r
-        research.text = "🔒 Modo investigación hasta la medianoche: solo navegador (sin entretenimiento), estudio y llamadas."
+        research.text = "Modo investigación hasta la medianoche: solo navegador (sin entretenimiento), estudio y llamadas."
         if (lastResearch != null && lastResearch != r) fill()
         lastResearch = r
     }
@@ -183,9 +184,12 @@ class HomePanel : JPanel(BorderLayout(0, 16)) {
                     } else {
                         g2.color = Color.WHITE
                         g2.font = Theme.font(if (locked) 22f else 24f, bold = true)
-                        val t = if (locked) "🔒" else app.name.trim().take(1).uppercase()
-                        val fm = g2.fontMetrics
-                        g2.drawString(t, x + (s - fm.stringWidth(t)) / 2, y + (s + fm.ascent - fm.descent) / 2)
+                        if (locked) Ico(Ico.Kind.LOCK, 26, Color.WHITE).paintIcon(this, g2, x + (s - 26) / 2, y + (s - 26) / 2)
+                        else {
+                            val t = app.name.trim().take(1).uppercase()
+                            val fm = g2.fontMetrics
+                            g2.drawString(t, x + (s - fm.stringWidth(t)) / 2, y + (s + fm.ascent - fm.descent) / 2)
+                        }
                     }
                     g2.dispose()
                 }

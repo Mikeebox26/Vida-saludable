@@ -63,6 +63,30 @@ object Updater {
         return status
     }
 
+    /**
+     * El botón "Buscar actualizaciones": revisa, y si hay una versión nueva pregunta y la instala aquí mismo
+     * (sin abrir el navegador ni descargar nada a mano).
+     */
+    fun checkFromButton(parent: java.awt.Component?) {
+        Thread {
+            val found = try { check(install = false) } catch (e: Exception) { "No se pudo revisar: ${e.message}" }
+            javax.swing.SwingUtilities.invokeLater {
+                if (!found.startsWith("Hay una versión nueva")) {
+                    javax.swing.JOptionPane.showMessageDialog(parent, found, "Actualizaciones", javax.swing.JOptionPane.INFORMATION_MESSAGE)
+                    return@invokeLater
+                }
+                val ok = javax.swing.JOptionPane.showConfirmDialog(parent,
+                    "$found\n¿La instalo ahora? La app se cierra un momento y vuelve a abrirse sola.",
+                    "Actualizaciones", javax.swing.JOptionPane.YES_NO_OPTION)
+                if (ok != javax.swing.JOptionPane.YES_OPTION) return@invokeLater
+                Thread {
+                    val msg = try { check(install = true) } catch (e: Exception) { "No se pudo instalar: ${e.message}" }
+                    javax.swing.SwingUtilities.invokeLater { javax.swing.JOptionPane.showMessageDialog(parent, msg) }
+                }.apply { isDaemon = true; start() }
+            }
+        }.apply { isDaemon = true; start() }
+    }
+
     /** GET a GitHub con el token (sin reenviarlo al servidor de descargas al que GitHub redirige). */
     private fun http(url: String, accept: String): java.io.InputStream {
         var target = url

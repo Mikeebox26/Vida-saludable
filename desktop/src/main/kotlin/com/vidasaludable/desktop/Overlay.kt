@@ -50,7 +50,7 @@ object Overlay {
             alignmentX = 0.5f
             border = BorderFactory.createEmptyBorder(16, 0, 16, 0)
         }
-        val lock = label(96f, Color.WHITE).apply { text = "🔒" }
+        val lock = label(96f, Color.WHITE).apply { icon = Ico(Ico.Kind.LOCK, 96, Color.WHITE) }
         val title = label(30f, Color.WHITE)
         val detail = label(18f, Color(0xCF, 0xD3, 0xD6))
         val quote = label(22f, Color(0xA8, 0xE6, 0xB0))

@@ -80,7 +80,7 @@ class CalendarWidget : Theme.Card(BorderLayout(0, 10)) {
         val next = Agenda.upcoming.take(5)
         if (next.isEmpty()) list.add(Theme.text(if (Config.icsUrl.isBlank()) "Conecta tu Google Calendar en \"Agenda\"." else "Sin asuntos próximos."))
         for (e in next) {
-            list.add(Theme.label("⏰ " + fmt.format(e.begin.atZone(z)), 12f, Theme.GREEN, bold = true))
+            list.add(Theme.label(fmt.format(e.begin.atZone(z)), 12f, Theme.GREEN, bold = true, icon = Ico.Kind.CLOCK))
             list.add(Theme.label("   " + e.title.take(38), 13.5f, Theme.TEXT))
             list.add(Theme.gap(6))
         }
@@ -137,9 +137,9 @@ class CalendarWidget : Theme.Card(BorderLayout(0, 10)) {
                 14f, Theme.GREEN_DARK, bold = true))
             panel.add(Theme.gap(6))
             for (e in events.take(8)) {
-                panel.add(Theme.label("⏰ ${hour.format(e.begin.atZone(z))} – ${hour.format(e.end.atZone(z))}", 12.5f, Theme.GREEN, bold = true))
+                panel.add(Theme.label("${hour.format(e.begin.atZone(z))} – ${hour.format(e.end.atZone(z))}", 12.5f, Theme.GREEN, bold = true))
                 panel.add(Theme.label("    ${e.title.take(50)}", 13.5f, Theme.TEXT))
-                if (e.location.isNotBlank()) panel.add(Theme.label("    📍 ${e.location.take(50)}", 12f, Theme.MUTED))
+                if (e.location.isNotBlank()) panel.add(Theme.label(e.location.take(50), 12f, Theme.MUTED, icon = Ico.Kind.PIN))
                 panel.add(Theme.gap(4))
             }
             if (events.size > 8) panel.add(Theme.label("y ${events.size - 8} más…", 12f, Theme.MUTED))

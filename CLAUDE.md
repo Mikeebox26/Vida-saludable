@@ -42,9 +42,10 @@ El estado detallado de cada función está en [ESTADO.md](ESTADO.md) y las instr
 ## Versión de computador (Windows)
 
 - Mismas reglas que el celular con equivalentes de Windows: DNS propio en 127.0.0.1 (DnsFilter), políticas de navegadores en HKLM (sin incógnito, SafeSearch, YouTube estricto, sin DoH), cierre de pestañas con título sexual, límite por programa y modo investigación, agenda por enlace iCal secreto con voz, PIN. Necesita administrador una vez (tarea programada con privilegios altos). Detalle en ESTADO.md.
-- Escritorio Vida Saludable (reemplaza al de Windows, Win+D lo muestra), Crece TV (videos de temas sanos, no se llama YouTube) y esfera de IA abajo a la derecha (Claude con clave de API de Anthropic, voz en vivo). La IA nunca tiene herramientas para apagar filtros, subir límites, incógnito ni desinstalar.
+- Escritorio Vida Saludable (reemplaza al de Windows, Win+D lo muestra; solo programas reales con sus íconos), Crece TV (videos de temas sanos, no se llama YouTube; reproductor propio en 127.0.0.1 con subtítulos, ventana flotante) y esfera de IA abajo a la derecha (Gemini con clave de AI Studio, o Claude; voz en vivo, búsqueda web, ver pantalla con permiso). La IA nunca tiene herramientas para apagar filtros, subir límites, incógnito ni desinstalar.
+- **Claves de IA**: el repo es público. Nunca poner claves en código, CI ni logs: la persona las pega en la app y se guardan cifradas con DPAPI (Secret.kt).
+- Ventanas emergentes y redes de anuncios +18 sí se bloquean (protección); un bloqueador de anuncios general sigue quitado.
 
 ## Pendiente
 
 - Alternativa al control total (device owner) sin quitar cuentas, apta para clientes.
-- Actualización dentro de la app sin pedir token (el repo es privado y hoy requiere un token de GitHub de solo lectura).

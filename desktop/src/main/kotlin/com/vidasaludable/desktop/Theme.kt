@@ -65,12 +65,13 @@ object Theme {
     }
 
     /** Botón redondeado con color que se aclara al pasar el ratón. */
-    fun button(text: String, kind: Kind = Kind.PRIMARY, action: () -> Unit = {}): JButton = object : JButton(text) {
+    fun button(text: String, kind: Kind = Kind.PRIMARY, icon: Ico.Kind? = null, action: () -> Unit = {}): JButton = object : JButton(text) {
         var hover = false
         init {
             isContentAreaFilled = false; isFocusPainted = false; isBorderPainted = false; isOpaque = false
             foreground = kind.fg
             background = kind.bg
+            if (icon != null) { this.icon = Ico(icon, 16, kind.fg); iconTextGap = 8 }
             font = font(14f, bold = true)
             margin = Insets(9, 18, 9, 18)
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
@@ -132,8 +133,9 @@ object Theme {
         alignmentX = 0f
     }
 
-    fun label(t: String, size: Float = 14f, color: Color = TEXT, bold: Boolean = false) = JLabel(t).apply {
+    fun label(t: String, size: Float = 14f, color: Color = TEXT, bold: Boolean = false, icon: Ico.Kind? = null) = JLabel(t).apply {
         font = font(size, bold); foreground = color; alignmentX = 0f
+        if (icon != null) { this.icon = Ico(icon, (size * 1.15f).toInt(), color); iconTextGap = (size / 2).toInt() }
     }
 
     fun text(t: String, color: Color = MUTED) = JTextArea(t).apply {

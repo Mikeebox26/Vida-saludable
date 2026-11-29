@@ -29,11 +29,26 @@ object Agenda {
     /** Vuelve a bajar el calendario ahora (al guardar el enlace). */
     fun refresh() { lastDownload = 0 }
 
+    private var googleEvents: List<Ics.Event>? = null
+
+    /** Con la cuenta de Google y permiso del calendario se lee directo; si no, por el enlace iCal secreto. */
     private fun tick() {
+        val useGoogle = Google.calendarReady
         val url = Config.icsUrl
-        if (url.isBlank()) { upcoming = emptyList(); calendar = emptyList(); return }
+        if (!useGoogle && url.isBlank()) { upcoming = emptyList(); calendar = emptyList(); return }
         val now = System.currentTimeMillis()
-        if (text == null || now - lastDownload > 10 * 60_000) {
+        val nowI = Instant.now()
+        val monthStart = java.time.LocalDate.now().withDayOfMonth(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        val from = monthStart.minus(7, ChronoUnit.DAYS)
+        val to = monthStart.plus(70, ChronoUnit.DAYS)
+        val stale = now - lastDownload > (if (useGoogle) 5 else 10) * 60_000
+        if (useGoogle) {
+            if (googleEvents == null || stale) {
+                lastDownload = now
+                try { googleEvents = Google.calendarEvents(minOf(from, nowI.minus(1, ChronoUnit.DAYS)), maxOf(to, nowI.plus(8, ChronoUnit.DAYS))); lastError = null }
+                catch (e: Exception) { lastError = "No se pudo leer Google Calendar: ${e.message}" }
+            }
+        } else if (text == null || stale) {
             lastDownload = now
             try {
                 text = Ics.download(url)
@@ -42,12 +57,17 @@ object Agenda {
                 lastError = "No se pudo leer el calendario: ${e.message}"
             }
         }
-        val t = text ?: return
-        val nowI = Instant.now()
-        val events = Ics.events(t, nowI.minus(1, ChronoUnit.DAYS), nowI.plus(7, ChronoUnit.DAYS))
+        val events: List<Ics.Event>
+        if (useGoogle) {
+            val all = googleEvents ?: return
+            events = all.filter { it.begin >= nowI.minus(1, ChronoUnit.DAYS) && it.begin <= nowI.plus(7, ChronoUnit.DAYS) }
+            calendar = all.filter { it.begin >= from && it.begin <= to }
+        } else {
+            val t = text ?: return
+            events = Ics.events(t, nowI.minus(1, ChronoUnit.DAYS), nowI.plus(7, ChronoUnit.DAYS))
+            calendar = Ics.events(t, from, to)
+        }
         upcoming = events.filter { it.end > nowI }.take(30)
-        val monthStart = java.time.LocalDate.now().withDayOfMonth(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
-        calendar = Ics.events(t, monthStart.minus(7, ChronoUnit.DAYS), monthStart.plus(70, ChronoUnit.DAYS))
         // Abre la alarma si el evento empezó hace menos de 10 minutos y aún no se avisó.
         for (e in events) {
             val since = ChronoUnit.SECONDS.between(e.begin, nowI)

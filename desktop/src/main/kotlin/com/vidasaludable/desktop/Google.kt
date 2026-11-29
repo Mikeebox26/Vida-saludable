@@ -24,7 +24,8 @@ import java.util.Properties
  */
 object Google {
 
-    private const val SCOPES = "openid email https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/youtube.readonly"
+    private const val SCOPES = "openid email https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/youtube.readonly " +
+        "https://www.googleapis.com/auth/calendar.readonly"
     private const val FILE_NAME = "vida-saludable-ajustes.properties"
 
     private val built: Properties by lazy {
@@ -77,6 +78,7 @@ object Google {
             val access = json(token, "access_token") ?: error("Google no devolvió el acceso.")
             val email = json(get("https://openidconnect.googleapis.com/v1/userinfo", access), "email") ?: ""
             Config.googleRefreshToken = refresh
+            Config.googleCalendar = json(token, "scope")?.contains("calendar") == true
             Config.googleEmail = email
             return email
         }
@@ -84,7 +86,46 @@ object Google {
 
     fun signOut() {
         Config.googleRefreshToken = ""
+        Config.googleCalendar = false
         Config.googleEmail = ""
+    }
+
+    /** Hay calendario de Google conectado (sesión iniciada y permiso del calendario). */
+    val calendarReady get() = signedIn && Config.googleCalendar
+
+    /** Eventos de los calendarios visibles de la cuenta entre [from] y [to] (solo lectura). */
+    fun calendarEvents(from: java.time.Instant, to: java.time.Instant): List<Ics.Event> {
+        val access = accessToken()
+        val cals = (Json.parse(get("https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader", access)) as? Map<*, *>)
+            ?.get("items") as? List<*> ?: emptyList<Any>()
+        val ids = cals.mapNotNull { it as? Map<*, *> }
+            .filter { it["selected"] == true || it["primary"] == true }
+            .mapNotNull { it["id"] as? String }.ifEmpty { listOf("primary") }.take(10)
+        val zone = java.time.ZoneId.systemDefault()
+        fun time(o: Any?): java.time.Instant? {
+            val m = o as? Map<*, *> ?: return null
+            (m["dateTime"] as? String)?.let { return java.time.OffsetDateTime.parse(it).toInstant() }
+            (m["date"] as? String)?.let { return java.time.LocalDate.parse(it).atStartOfDay(zone).toInstant() }
+            return null
+        }
+        val out = mutableListOf<Ics.Event>()
+        for (id in ids) {
+            val url = "https://www.googleapis.com/calendar/v3/calendars/${URLEncoder.encode(id, "UTF-8")}/events?singleEvents=true" +
+                "&orderBy=startTime&maxResults=250&timeMin=" + URLEncoder.encode(from.toString(), "UTF-8") +
+                "&timeMax=" + URLEncoder.encode(to.toString(), "UTF-8")
+            val items = (Json.parse(get(url, access)) as? Map<*, *>)?.get("items") as? List<*> ?: continue
+            for (it in items.mapNotNull { it as? Map<*, *> }) {
+                if (it["status"] == "cancelled") continue
+                val start = it["start"] as? Map<*, *>
+                // Solo eventos con hora (los de "todo el día" no abren alarma), igual que con el enlace iCal.
+                if (start?.get("dateTime") == null) continue
+                val b = time(start) ?: continue
+                val e = time(it["end"]) ?: b.plusSeconds(1800)
+                out += Ics.Event((it["id"] as? String).orEmpty(), (it["summary"] as? String).orEmpty().ifBlank { "Evento" },
+                    (it["location"] as? String).orEmpty(), (it["description"] as? String).orEmpty(), b, e)
+            }
+        }
+        return out.sortedBy { it.begin }
     }
 
     /** Clave de la API de YouTube (opcional: si no hay, se busca con la sesión de Google). */

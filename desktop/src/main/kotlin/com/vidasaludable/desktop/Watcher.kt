@@ -51,17 +51,29 @@ object Watcher {
         Thread({ loop() }, "vigilante").apply { isDaemon = true; start() }
     }
 
+    /**
+     * Cada 0,2 s revisa el título del navegador (para cerrar una búsqueda prohibida antes de que se vean los
+     * resultados); el resto (tiempo de uso, límites, modo investigación) va una vez por segundo.
+     */
     private fun loop() {
         var tick = 0
         while (true) {
             try {
-                check()
+                if (tick % 5 == 0) check() else quickBrowserCheck()
             } catch (e: Exception) {
                 Log.w("vigilante: ${e.message}")
             }
-            if (++tick % 30 == 0) Config.saveUsage()
-            Thread.sleep(1000)
+            if (++tick % 150 == 0) Config.saveUsage()
+            Thread.sleep(200)
         }
+    }
+
+    private fun quickBrowserCheck() {
+        if (!Config.protectionOn) return
+        val fg = Win.foreground() ?: return
+        if (fg.exe !in BROWSERS || fg.title.isBlank()) return
+        if (ExplicitText.isExplicit(fg.title.substringBeforeLast(" - "), Config.keywords))
+            closeTab("Búsqueda bloqueada", "Esa búsqueda no está disponible en este computador. También se borra del historial.")
     }
 
     private fun check() {
@@ -84,7 +96,7 @@ object Watcher {
                     }
                 }
                 ExplicitText.isExplicit(page, Config.keywords) ->
-                    closeTab("Contenido sexual bloqueado", "Esa página no está disponible en este computador.")
+                    closeTab("Contenido bloqueado", "Esa página no está disponible en este computador. También se borra del historial.")
                 Config.researchMode && Blocklist.ENTERTAINMENT_WORDS.any { page.lowercase().contains(it) } ->
                     closeTab("Modo investigación", "Hasta la medianoche el navegador es solo para investigar y estudiar.")
             }
@@ -120,8 +132,9 @@ object Watcher {
 
     private fun closeTab(title: String, detail: String) {
         val now = System.currentTimeMillis()
-        if (now - lastTabClose < 2500) return
+        if (now - lastTabClose < 1200) return
         lastTabClose = now
+        // Primero se cierra la pestaña (el navegador aún tiene el foco) y enseguida se tapa la pantalla.
         pressCtrlW()
         Overlay.show(title, detail, 4)
     }

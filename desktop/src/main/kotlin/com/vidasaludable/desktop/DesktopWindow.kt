@@ -101,6 +101,7 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
             add(JMenuItem("Abrir Vida Saludable (ajustes)").apply { addActionListener { openSettings() } })
             add(JMenuItem("Abrir Crece TV").apply { addActionListener { CreceWindow.open() } })
             add(JMenuItem("Actualizar íconos").apply { addActionListener { reload() } })
+            add(JMenuItem("Buscar actualizaciones de Vida Saludable").apply { addActionListener { Updater.checkFromButton(this@DesktopWindow) } })
             addSeparator()
             add(JMenuItem("Cambiar fondo…").apply { addActionListener { chooseWallpaper() } })
             add(JMenuItem("Usar el fondo de Windows").apply { addActionListener {
@@ -120,6 +121,16 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
             if (e.newState and ICONIFIED != 0 && shown) Timer(120) { extendedState = NORMAL; sendToBack() }.apply { isRepeats = false; start() }
         }
         Timer(700) { guard() }.start()
+        startDesktopHook()
+        // Programas nuevos (o desinstalados): el escritorio se actualiza solo.
+        Thread({
+            var last = runCatching { Apps.signature() }.getOrDefault(0L)
+            while (true) {
+                Thread.sleep(45_000)
+                val now = runCatching { Apps.signature() }.getOrDefault(last)
+                if (now != last) { last = now; reload() }
+            }
+        }, "programas-nuevos").apply { isDaemon = true; start() }
         Timer(1000) { tick() }.start()
         tick()
         reload()
@@ -147,6 +158,70 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         Config.deskWallpaper = ch.selectedFile.absolutePath
         wallpaper = img
         repaint()
+        // El fondo de Windows queda igual, para que al pulsar Win+D no se vea otra imagen ni negro ni un instante.
+        Thread { setWindowsWallpaper(ch.selectedFile.absolutePath) }.start()
+    }
+
+    private interface User32W : com.sun.jna.win32.StdCallLibrary {
+        fun SystemParametersInfoW(action: Int, param: Int, value: com.sun.jna.WString, winIni: Int): Boolean
+    }
+
+    private fun setWindowsWallpaper(path: String) {
+        if (!Win.isWindows) return
+        try {
+            val u = Native.load("user32", User32W::class.java)
+            u.SystemParametersInfoW(0x0014 /* SPI_SETDESKWALLPAPER */, 0, com.sun.jna.WString(path), 0x01 or 0x02)
+        } catch (e: Throwable) { Log.w("fondo de Windows: ${e.message}") }
+    }
+
+    /** Referencia fuerte al gancho (si no, Java lo borra y deja de avisar). */
+    private var hookProc: WinUser.WinEventProc? = null
+
+    /**
+     * Gancho de Windows: avisa al instante cuando el escritorio de Windows pasa al frente (Win+D) o cuando
+     * minimizan esta ventana, así el escritorio Vida Saludable aparece sin esperar ni mostrar el de Windows.
+     */
+    private fun startDesktopHook() {
+        if (!Win.isWindows) return
+        Thread({
+            try {
+                val u = User32.INSTANCE
+                val proc = WinUser.WinEventProc { _, event, hwnd, _, _, _, _ ->
+                    if (!shown || hwnd == null) return@WinEventProc
+                    val buf = CharArray(64)
+                    u.GetClassName(hwnd, buf, buf.size)
+                    val cls = Native.toString(buf)
+                    val mine = isDisplayable && hwnd.pointer == Native.getComponentPointer(this)
+                    if ((event.toInt() == 0x0003 && (cls == "Progman" || cls == "WorkerW")) || (event.toInt() == 0x0016 && mine)) {
+                        raiseOverWindowsDesktop()
+                    }
+                }
+                hookProc = proc
+                // EVENT_SYSTEM_FOREGROUND (3) y EVENT_SYSTEM_MINIMIZESTART (0x16), sin entrar en otros procesos.
+                u.SetWinEventHook(0x0003, 0x0003, null, proc, 0, 0, 0)
+                u.SetWinEventHook(0x0016, 0x0016, null, proc, 0, 0, 0)
+                val msg = WinUser.MSG()
+                while (u.GetMessage(msg, null, 0, 0) != 0) {
+                    u.TranslateMessage(msg); u.DispatchMessage(msg)
+                }
+            } catch (e: Throwable) {
+                Log.w("gancho del escritorio: ${e.message}")
+            }
+        }, "gancho-escritorio").apply { isDaemon = true; start() }
+    }
+
+    /** Pone el escritorio Vida Saludable encima del de Windows, sin robar el foco. */
+    private fun raiseOverWindowsDesktop() {
+        try {
+            val u = User32.INSTANCE
+            val me = WinDef.HWND(Native.getComponentPointer(this))
+            u.ShowWindow(me, WinUser.SW_SHOWNOACTIVATE)
+            u.SetWindowPos(me, WinDef.HWND(Pointer.createConstant(0)), 0, 0, 0, 0,
+                WinUser.SWP_NOMOVE or WinUser.SWP_NOSIZE or WinUser.SWP_NOACTIVATE or WinUser.SWP_SHOWWINDOW)
+            SwingUtilities.invokeLater { if ((extendedState and ICONIFIED) != 0) extendedState = NORMAL }
+        } catch (e: Throwable) {
+            Log.w("escritorio al frente: ${e.message}")
+        }
     }
 
     /**
@@ -209,7 +284,7 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         greeting.text = (when (now.hour) { in 5..11 -> "Buenos días"; in 12..18 -> "Buenas tardes"; else -> "Buenas noches" }) + " · " +
             java.time.LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", Locale.forLanguageTag("es")))
         val r = Config.researchMode && Config.protectionOn
-        research.text = "🔒 Modo investigación hasta la medianoche: solo navegador (sin entretenimiento), estudio y llamadas"
+        research.icon = Ico(Ico.Kind.LOCK, 16, Color(0x3A, 0x26, 0x00)); research.text = "Modo investigación hasta la medianoche: solo navegador (sin entretenimiento), estudio y llamadas"
         if (researchBox.isVisible != r) { researchBox.isVisible = r; iconsArea.repaint() }
     }
 
@@ -221,8 +296,9 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
                 Item("Crece TV", { null }, CreceWindow.draw(48), Theme.PURPLE, { Config.researchMode && Config.protectionOn }) {
                     CreceWindow.open()
                 },
+                Item("Asistente IA", { null }, AiOrb.iconImage(48), Theme.PURPLE, { false }) { AiOrb.openFromDesktop() },
             )
-            val seen = mutableSetOf("vida saludable", "crece tv")
+            val seen = mutableSetOf("vida saludable", "crece tv", "asistente ia")
             fun color(n: String) = Theme.TILE_COLORS[Math.floorMod(n.hashCode(), Theme.TILE_COLORS.size)]
             for (s in shortcuts) {
                 if (s.isYoutube || !seen.add(s.name.lowercase())) continue // YouTube se reemplaza por Crece TV
@@ -329,7 +405,7 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
                 }
             }
             g2.composite = AlphaComposite.SrcOver
-            if (locked) { g2.font = Theme.font(18f); g2.color = Color.WHITE; g2.drawString("🔒", x + s - 14, y + s) }
+            if (locked) Ico(Ico.Kind.LOCK, 18, Color.WHITE).paintIcon(this, g2, x + s - 14, y + s - 16)
             // Nombre en blanco con sombra, hasta dos líneas.
             g2.font = Theme.font(if (s >= 44) 12.5f else 11.5f)
             val fm = g2.fontMetrics

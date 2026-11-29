@@ -65,11 +65,11 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             border = BorderFactory.createEmptyBorder(22, 12, 22, 12)
             preferredSize = Dimension(230, 0)
         }
-        side.add(JLabel("🌿 Vida Saludable").apply {
+        side.add(JLabel("Vida Saludable", Ico(Ico.Kind.LEAF, 24, Theme.MINT), JLabel.LEFT).apply { iconTextGap = 10
             font = Theme.font(20f, bold = true); foreground = Color.WHITE; alignmentX = 0f
             border = BorderFactory.createEmptyBorder(0, 10, 24, 0)
         })
-        fun section(key: String, icon: String, title: String, panel: JComponent) {
+        fun section(key: String, icon: Ico.Kind, title: String, panel: JComponent) {
             content.add(panel, key)
             val item = NavItem(icon, title) { select(key) }
             item.key = key
@@ -77,11 +77,11 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             side.add(item)
             side.add(Theme.gap(4))
         }
-        section("inicio", "🖥", "Escritorio", deskTab())
-        section("proteccion", "🛡", "Protección", protectionTab())
-        section("uso", "⏱", "Uso del tiempo", usageTab())
-        section("agenda", "📅", "Agenda", agendaTab())
-        section("cuenta", "👤", "Cuenta y PIN", accountTab())
+        section("inicio", Ico.Kind.MONITOR, "Escritorio", deskTab())
+        section("proteccion", Ico.Kind.SHIELD, "Protección", protectionTab())
+        section("uso", Ico.Kind.TIMER, "Uso del tiempo", usageTab())
+        section("agenda", Ico.Kind.CALENDAR, "Agenda", agendaTab())
+        section("cuenta", Ico.Kind.USER, "Cuenta y PIN", accountTab())
         side.add(javax.swing.Box.createVerticalGlue())
         side.add(JLabel("Protección siempre encendida").apply {
             font = Theme.font(12f); foreground = Color(0x9F, 0xD9, 0xBE); alignmentX = 0f
@@ -115,7 +115,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
     }
 
     /** Opción del menú lateral. */
-    private class NavItem(icon: String, title: String, onClick: () -> Unit) : JPanel(BorderLayout()) {
+    private class NavItem(icon: Ico.Kind, title: String, onClick: () -> Unit) : JPanel(BorderLayout()) {
         var key = ""
         var selected = false
         private var hover = false
@@ -126,7 +126,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             preferredSize = Dimension(200, 44)
             border = BorderFactory.createEmptyBorder(0, 12, 0, 8)
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-            add(JLabel("$icon   $title").apply { font = Theme.font(15f, bold = true); foreground = Color.WHITE }, BorderLayout.CENTER)
+            add(JLabel(title, Ico(icon, 19, Color.WHITE), JLabel.LEFT).apply { iconTextGap = 12; font = Theme.font(15f, bold = true); foreground = Color.WHITE }, BorderLayout.CENTER)
             addMouseListener(object : MouseAdapter() {
                 override fun mouseEntered(e: MouseEvent) { hover = true; repaint() }
                 override fun mouseExited(e: MouseEvent) { hover = false; repaint() }
@@ -148,7 +148,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
 
     private fun refresh() {
         researchLabel.text = if (Config.researchMode)
-            "🔒 Modo investigación activo hasta la medianoche" +
+            "Modo investigación activo hasta la medianoche" +
                 (if (Config.researchTrigger.isNotBlank()) " (por ${Config.researchTrigger})" else "")
         else "Modo investigación: apagado"
         researchLabel.foreground = if (Config.researchMode) Theme.AMBER.darker() else Theme.MUTED
@@ -165,13 +165,13 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         val z = ZoneId.systemDefault()
         val fmt = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, h:mm a", Locale.forLanguageTag("es"))
         agendaText.text = when {
-            Config.icsUrl.isBlank() -> "Todavía no conectaste tu calendario. Mira los pasos arriba."
+            !Google.calendarReady && Config.icsUrl.isBlank() -> "Todavía no conectaste tu calendario. Toca \"Conectar con Google\" arriba."
             Agenda.lastError != null -> Agenda.lastError
             Agenda.upcoming.isEmpty() -> "No hay eventos con hora en los próximos 7 días (o se está leyendo el calendario)."
             else -> Agenda.upcoming.joinToString("\n") { "•  ${fmt.format(it.begin.atZone(z))}  —  ${it.title}" }
         }
         accountLabel.text = when {
-            Google.signedIn -> "✅ Sesión iniciada: ${Config.googleEmail}"
+            Google.signedIn -> "Sesión iniciada: ${Config.googleEmail}"
             Google.configured -> "Sin iniciar sesión"
             else -> "Falta el ID de cliente de Google (ver abajo)"
         }
@@ -274,6 +274,47 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         ))
         p.add(words)
         p.add(Theme.gap(14))
+
+        val sites = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        sites.add(Theme.label("Sitios y enlaces bloqueados extra", 17f, Theme.GREEN_DARK, bold = true, icon = Ico.Kind.LOCK))
+        sites.add(Theme.text("Pega enlaces o sitios (por ejemplo https://sitio.com/algo) y se bloquean en todos los navegadores y programas, " +
+            "con sus subdominios. Ya vienen bloqueados los sitios para adultos y las redes de anuncios emergentes +18; además los " +
+            "navegadores no dejan abrir ventanas emergentes. Agregar es libre; ver o quitar pide PIN."))
+        val siteCount = Theme.label("", 13f, Theme.MUTED)
+        fun refreshSites() { siteCount.text = "${Config.blockedSites.size} sitios tuyos bloqueados (ocultos)" }
+        refreshSites()
+        sites.add(siteCount)
+        sites.add(Theme.gap(6))
+        val siteField = javax.swing.JPasswordField(30).apply { font = Theme.font(15f); alignmentX = 0f; echoChar = '•'
+            maximumSize = Dimension(Int.MAX_VALUE, 38) }
+        sites.add(Theme.label("Enlaces o sitios, separados por comas o espacios (se escriben ocultos):", 13f, Theme.MUTED))
+        sites.add(siteField)
+        sites.add(Theme.gap(8))
+        fun applySites() = Thread { try { Protection.apply(DnsServer.running) } catch (e: Exception) { Log.w("sitios: ${e.message}") } }
+            .apply { isDaemon = true; start() }
+        sites.add(row(
+            Theme.button("Bloquear", icon = Ico.Kind.LOCK) {
+                val add = String(siteField.password).split(',', ' ', '\n', ';').map { com.vidasaludable.app.Blocklist.normalizeSite(it) }
+                    .filter { it.isNotEmpty() }
+                siteField.text = ""
+                if (add.isEmpty()) { JOptionPane.showMessageDialog(this, "No reconocí ningún sitio. Ejemplo: https://sitio.com"); return@button }
+                Config.blockedSites = Config.blockedSites + add
+                refreshSites(); applySites()
+                JOptionPane.showMessageDialog(this, "Listo: ${add.size} sitio(s) bloqueado(s). En los navegadores abiertos se aplica al cerrarlos y abrirlos.")
+            },
+            Theme.button("Ver o quitar (pide PIN)", Theme.Kind.SOFT) {
+                if (!Pin.ask(this, "PIN para ver o quitar sitios")) return@button
+                val area = javax.swing.JTextArea(Config.blockedSites.joinToString("\n"), 8, 40)
+                val ok = JOptionPane.showConfirmDialog(this, javax.swing.JScrollPane(area), "Sitios bloqueados (uno por línea)",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+                if (ok == JOptionPane.OK_OPTION) {
+                    Config.blockedSites = area.text.split('\n', ',', ' ')
+                    refreshSites(); applySites()
+                }
+            },
+        ))
+        p.add(sites)
+        p.add(Theme.gap(14))
         p.add(Theme.text(
             "Si cierras la ventana, la app sigue cuidando junto al reloj. Si alguien la cierra a la fuerza, Windows la vuelve a " +
                 "abrir en un minuto y, mientras tanto, el DNS familiar y las reglas de los navegadores siguen puestos. " +
@@ -288,7 +329,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         statusLabel.text = "Revisando…"
         Thread {
             val s = Protection.status()
-            fun mark(ok: Boolean) = if (ok) "✅" else "⚠️"
+            fun mark(ok: Boolean) = if (ok) "<b style='color:#2E7D32'>Bien</b> ·" else "<b style='color:#C62828'>Revisar</b> ·"
             val html = "<html><div style='line-height:150%'>" +
                 "${mark(Config.protectionOn)} Protección ${if (Config.protectionOn) "encendida" else "APAGADA"}<br>" +
                 "${mark(DnsServer.running && s.dns)} Filtro de adultos (DNS)<br>" +
@@ -374,10 +415,31 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         val p = page("Agenda de Google Calendar",
             "Cada evento con hora abre una alarma a pantalla completa con voz. El check se habilita a los " +
                 "${Shared.EVENT_WAIT_MS / 60000} minutos y la voz lo recuerda cada ${Shared.REMIND_MS / 60000} minutos.")
+        val gcal = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        gcal.add(Theme.label("Conectar con tu cuenta de Google", 17f, Theme.GREEN_DARK, bold = true, icon = Ico.Kind.CALENDAR))
+        val gcalState = Theme.label("", 13.5f, Theme.MUTED)
+        fun refreshGcal() {
+            gcalState.text = when {
+                Google.calendarReady -> "Conectado: se lee el calendario de ${Config.googleEmail} (solo lectura)."
+                Google.signedIn -> "Sesión iniciada, pero falta el permiso del calendario. Toca el botón y marca \"Ver tus calendarios\"."
+                else -> "Inicia sesión con Google y acepta el permiso de ver tu calendario. No hay que pegar enlaces."
+            }
+        }
+        refreshGcal()
+        gcal.add(gcalState)
+        gcal.add(Theme.gap(8))
+        gcal.add(row(Theme.button("Conectar con Google", icon = Ico.Kind.USER) {
+            googleSignIn()
+            // El inicio de sesión corre aparte; se revisa el estado unos segundos después.
+            javax.swing.Timer(4000) { refreshGcal(); Agenda.refresh() }.apply { isRepeats = true; start() }
+                .let { t -> javax.swing.Timer(300_000) { t.stop() }.apply { isRepeats = false; start() } }
+        }))
+        p.add(gcal)
+        p.add(Theme.gap(14))
         val connect = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        connect.add(Theme.label("Conectar tu calendario (una sola vez)", 17f, Theme.GREEN_DARK, bold = true))
+        connect.add(Theme.label("Otra opción: enlace iCal secreto", 17f, Theme.GREEN_DARK, bold = true))
         connect.add(Theme.text(
-            "Abre calendar.google.com en el computador → ⚙ Configuración → elige tu calendario a la izquierda → " +
+            "Abre calendar.google.com en el computador → Configuración (rueda dentada) → elige tu calendario a la izquierda → " +
                 "\"Integrar el calendario\" → copia la \"Dirección secreta en formato iCal\" y pégala aquí. Ese enlace es privado: no lo compartas."
         ))
         val url = Theme.field(Config.icsUrl)
@@ -469,19 +531,15 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
                 if (!token.text.startsWith("••")) { Config.githubToken = token.text; token.text = "••••••••  (guardado)" }
                 JOptionPane.showMessageDialog(this, "Token guardado.")
             },
-            Theme.button("Buscar actualización ahora") {
-                Thread {
-                    val msg = try { Updater.check(install = true) } catch (e: Exception) { "No se pudo: ${e.message}" }
-                    SwingUtilities.invokeLater { JOptionPane.showMessageDialog(this, msg) }
-                }.start()
-            },
+            Theme.button("Buscar actualizaciones") { Updater.checkFromButton(this) },
         ))
         p.add(up)
         p.add(Theme.gap(14))
 
         val ai = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        ai.add(Theme.label("🤖 Claude (asistente)", 17f, Theme.GREEN_DARK, bold = true))
-        ai.add(Theme.text("Conecta la app de escritorio de Claude (claude.ai/download) para pedirle por chat que abra programas, busque en Crece TV, " +
+        ai.add(Theme.label("Asistente de IA (Gemini o Claude)", 17f, Theme.GREEN_DARK, bold = true, icon = Ico.Kind.SPARKLE))
+        ai.add(Theme.text("La esfera conversa contigo con Gemini (o Claude) y busca en internet mostrando las fuentes en su panel. " +
+            "También puedes conectar la app de escritorio de Claude (claude.ai/download) para pedirle por chat que abra programas, busque en Crece TV, " +
             "lea tu agenda, ponga límites más estrictos o active el modo investigación. Claude nunca puede apagar la protección, " +
             "subir ni quitar límites, activar incógnito ni desinstalar: eso sigue pidiendo tu PIN."))
         ai.add(Theme.gap(6))
@@ -489,14 +547,34 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             isOpaque = false; foreground = Theme.TEXT; font = Theme.font(13f); alignmentX = 0f
             addActionListener { Config.showOrb = isSelected; if (isSelected) AiOrb.show() else AiOrb.hide() }
         })
+        fun aiCheck(text: String, v: Boolean, set: (Boolean) -> Unit) = javax.swing.JCheckBox(text, v).apply {
+            isOpaque = false; foreground = Theme.TEXT; font = Theme.font(13f); alignmentX = 0f
+            addActionListener { set(isSelected) }
+        }
+        ai.add(aiCheck("Puede ver mi pantalla cuando le escribo o hablo (solo con Gemini)", Config.aiSeeScreen) { Config.aiSeeScreen = it })
+        ai.add(aiCheck("Voz natural de Gemini (si falla, usa la voz de Windows)", Config.aiNaturalVoice) { Config.aiNaturalVoice = it })
+        ai.add(Theme.gap(6))
         val aiKey = javax.swing.JPasswordField(30).apply { font = Theme.font(14f); alignmentX = 0f; maximumSize = Dimension(Int.MAX_VALUE, 36) }
-        ai.add(Theme.label("Clave de API de Anthropic para la esfera (console.anthropic.com, se paga por uso)" +
-            if (Config.anthropicKey.isNotBlank()) " · guardada" else "", 13f, Theme.MUTED))
+        val keyLabel = Theme.label("", 13f, Theme.MUTED)
+        fun refreshKey() {
+            keyLabel.text = "Clave de Gemini (aistudio.google.com/apikey) o de Claude (sk-ant-…)" + when {
+                Config.geminiKey.isNotBlank() -> " · usando Gemini"
+                Config.anthropicKey.isNotBlank() -> " · usando Claude"
+                else -> ""
+            }
+        }
+        refreshKey()
+        ai.add(keyLabel)
         ai.add(aiKey)
         ai.add(Theme.gap(6))
         ai.add(row(Theme.button("Guardar clave", Theme.Kind.SOFT) {
             val k = String(aiKey.password).trim()
-            if (k.isNotEmpty()) { Config.anthropicKey = k; aiKey.text = ""; JOptionPane.showMessageDialog(this, "Clave guardada.") }
+            if (k.isNotEmpty()) {
+                if (k.startsWith("sk-ant-")) Config.anthropicKey = k else Config.geminiKey = k
+                aiKey.text = ""; refreshKey()
+                JOptionPane.showMessageDialog(this, "Clave guardada cifrada en este computador.")
+            }
+        }, Theme.button("Crear clave de Gemini", Theme.Kind.SOFT, Ico.Kind.GLOBE) { Win.openUrl("https://aistudio.google.com/apikey")
         }, Theme.button("Conectar con Claude") {
             Thread {
                 val msg = try { McpServer.connectClaudeDesktop() } catch (e: Exception) { "No se pudo: ${e.message}" }

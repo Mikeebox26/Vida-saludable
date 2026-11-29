@@ -39,14 +39,20 @@ object AiOrb {
     private var phase = 0.0
     private var orb: JWindow? = null
     private var panel: JFrame? = null
-    private val chat = Ai.Chat()
+    private var chat: Ai.Conversation = Ai.newChat()
+    private var chatIsGemini = Ai.usesGemini
 
     private val messages = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
     private val scroll = JScrollPane(messages).apply { border = null; isOpaque = false; viewport.isOpaque = false
         horizontalScrollBarPolicy = JScrollPane.HORIZONTAL_SCROLLBAR_NEVER }
     private val input = Theme.field("", 20)
     private val statusLabel = Theme.label("", 12.5f, Theme.MUTED)
-    private val liveButton = Theme.button("🎙 Hablar en vivo", Theme.Kind.BLUE) { toggleLive() }
+    private val liveButton = Theme.button("Hablar en vivo", Theme.Kind.BLUE, Ico.Kind.MIC) { toggleLive() }
+    private val seeScreen = javax.swing.JCheckBox("Puede ver mi pantalla", Config.aiSeeScreen).apply {
+        isOpaque = false; foreground = Theme.TEXT; font = Theme.font(12.5f)
+        toolTipText = "Si lo marcas, con cada mensaje le envío una foto de tu pantalla para que te ayude con lo que ves."
+        addActionListener { Config.aiSeeScreen = isSelected }
+    }
 
     private const val SIZE = 74
 
@@ -77,6 +83,25 @@ object AiOrb {
         }.start()
         // Si cambia la resolución o la barra de tareas, se vuelve a colocar.
         Timer(5000) { place(w) }.start()
+    }
+
+    /** Desde el ícono del escritorio: muestra la esfera y abre la conversación. */
+    fun openFromDesktop() = SwingUtilities.invokeLater { show(); SwingUtilities.invokeLater { openPanel() } }
+
+    /** Imagen de la esfera para el ícono del escritorio. */
+    fun iconImage(size: Int): java.awt.image.BufferedImage {
+        val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        val r = size / 2f - 2
+        val c = size / 2f
+        g.paint = RadialGradientPaint(Point2D.Float(c - r * 0.3f, c - r * 0.4f), r * 1.7f, floatArrayOf(0f, 0.45f, 1f),
+            arrayOf(Color(255, 255, 255, 235), Color(0x9F, 0x7B, 0xFF), Color(0x1F, 0x8A, 0x9E)))
+        g.fillOval((c - r).toInt(), (c - r).toInt(), (r * 2).toInt(), (r * 2).toInt())
+        val s = (size * 0.42).toInt()
+        Ico(Ico.Kind.SPARKLE, s, Color(255, 255, 255, 230)).paintIcon(null, g, (c - s / 2f).toInt(), (c - s / 2f).toInt())
+        g.dispose()
+        return img
     }
 
     fun hide() = SwingUtilities.invokeLater { orb?.isVisible = false; panel?.isVisible = false; stopLive() }
@@ -117,9 +142,7 @@ object AiOrb {
             arrayOf(Color(255, 255, 255, 235), c1, c2))
         g.fillOval((cx - r).toInt(), (cy - r).toInt(), (r * 2).toInt(), (r * 2).toInt())
         if (state == State.LISTENING) {
-            g.color = Color(255, 255, 255, 200)
-            g.font = Theme.font(20f)
-            g.drawString("🎙", cx - 10, cy + 8)
+            Ico(Ico.Kind.MIC, 24, Color(255, 255, 255, 220)).paintIcon(null, g, (cx - 12).toInt(), (cy - 12).toInt())
         }
     }
 
@@ -135,6 +158,7 @@ object AiOrb {
         f.toFront()
         input.requestFocusInWindow()
         if (!Ai.ready) showKeyCard()
+        refreshChat()
     }
 
     private fun buildPanel(): JFrame {
@@ -145,17 +169,17 @@ object AiOrb {
         f.iconImage = Tray.icon
         val root = Theme.Card(BorderLayout(0, 10)).apply { border = BorderFactory.createEmptyBorder(14, 14, 14, 14) }
         val head = JPanel(BorderLayout()).apply { isOpaque = false }
-        head.add(Theme.label("✨ Asistente", 18f, Theme.PURPLE, bold = true), BorderLayout.WEST)
+        head.add(Theme.label("Asistente", 18f, Theme.PURPLE, bold = true, icon = Ico.Kind.SPARKLE), BorderLayout.WEST)
         val hb = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply { isOpaque = false }
-        hb.add(small("Nueva") { chat.clear(); messages.removeAll(); messages.revalidate(); messages.repaint() })
-        hb.add(small("✕") { f.isVisible = false; stopLive() })
+        hb.add(small("Nueva", Ico.Kind.PLUS) { chat.clear(); messages.removeAll(); messages.revalidate(); messages.repaint() })
+        hb.add(small("", Ico.Kind.CLOSE) { f.isVisible = false; stopLive() })
         head.add(hb, BorderLayout.EAST)
         root.add(head, BorderLayout.NORTH)
         root.add(scroll, BorderLayout.CENTER)
         val bottom = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         val row = JPanel(BorderLayout(6, 0)).apply { isOpaque = false; alignmentX = 0f }
         row.add(input, BorderLayout.CENTER)
-        row.add(Theme.button("Enviar") { sendTyped() }, BorderLayout.EAST)
+        row.add(Theme.button("", icon = Ico.Kind.SEND) { sendTyped() }.apply { toolTipText = "Enviar" }, BorderLayout.EAST)
         input.addActionListener { sendTyped() }
         bottom.add(row)
         bottom.add(Theme.gap(8))
@@ -163,19 +187,22 @@ object AiOrb {
         row2.add(liveButton, BorderLayout.WEST)
         row2.add(statusLabel, BorderLayout.CENTER)
         bottom.add(row2)
+        bottom.add(Theme.gap(4))
+        bottom.add(seeScreen.apply { alignmentX = 0f })
         root.add(bottom, BorderLayout.SOUTH)
         f.contentPane = root
-        f.setSize(390, 540)
-        bubble("Hola, soy tu asistente. Escríbeme o toca \"Hablar en vivo\" y conversamos por voz. Puedo abrir programas, " +
-            "leerte la agenda, buscar videos para aprender y ayudarte a cumplir tus metas.", mine = false)
+        f.setSize(410, 580)
+        bubble("¡Hola! Cuéntame en qué andas. Puedes escribirme o tocar \"Hablar en vivo\" y charlamos por voz. " +
+            "Puedo buscar en internet y mostrarte aquí lo que encuentre, abrir tus programas, leerte la agenda y, si me dejas, " +
+            "mirar tu pantalla para ayudarte con lo que tengas abierto.", mine = false)
         return f
     }
 
-    private fun small(text: String, action: () -> Unit) = Theme.button(text, Theme.Kind.SOFT, action).apply {
+    private fun small(text: String, icon: Ico.Kind? = null, action: () -> Unit) = Theme.button(text, Theme.Kind.SOFT, icon, action).apply {
         font = Theme.font(12f, bold = true); margin = java.awt.Insets(4, 10, 4, 10)
     }
 
-    private fun bubble(text: String, mine: Boolean) = SwingUtilities.invokeLater {
+    private fun bubble(text: String, mine: Boolean, links: List<Pair<String, String>> = emptyList()) = SwingUtilities.invokeLater {
         val wrap = JPanel(FlowLayout(if (mine) FlowLayout.RIGHT else FlowLayout.LEFT, 0, 3)).apply { isOpaque = false; alignmentX = 0f }
         val esc = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")
         val b = object : JLabel("<html><div style='width:250px'>$esc</div></html>") {
@@ -188,7 +215,19 @@ object AiOrb {
                 super.paintComponent(g)
             }
         }.apply { font = Theme.font(13.5f); foreground = Theme.TEXT; border = BorderFactory.createEmptyBorder(8, 12, 8, 12) }
-        wrap.add(b)
+        if (links.isEmpty()) wrap.add(b) else {
+            val col = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+            b.alignmentX = 0f
+            col.add(b)
+            col.add(Theme.gap(4))
+            col.add(Theme.label("Fuentes:", 12f, Theme.MUTED).apply { alignmentX = 0f })
+            for ((title, url) in links.take(5)) {
+                val shown = title.ifBlank { url }.let { if (it.length > 44) it.take(42) + "…" else it }
+                col.add(small(shown, Ico.Kind.GLOBE) { Win.openUrl(url) }.apply { alignmentX = 0f; toolTipText = url })
+                col.add(Box.createVerticalStrut(3))
+            }
+            wrap.add(col)
+        }
         wrap.maximumSize = Dimension(Int.MAX_VALUE, wrap.preferredSize.height)
         messages.add(wrap)
         messages.add(Box.createVerticalStrut(2))
@@ -198,8 +237,8 @@ object AiOrb {
 
     private fun showKeyCard() {
         val card = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS); alignmentX = 0f }
-        card.add(Theme.text("Para conversar necesito una clave de API de Anthropic. Créala en console.anthropic.com " +
-            "(API Keys), se paga por uso, y pégala aquí. Queda guardada solo en este computador."))
+        card.add(Theme.text("Para conversar necesito una clave de Gemini (Google AI Studio). Créala gratis en " +
+            "aistudio.google.com/apikey con tu cuenta de Google y pégala aquí. Queda guardada cifrada solo en este computador."))
         val key = JPasswordField(22).apply { font = Theme.font(14f); maximumSize = Dimension(Int.MAX_VALUE, 36); alignmentX = 0f }
         card.add(key)
         card.add(Theme.gap(6))
@@ -207,9 +246,12 @@ object AiOrb {
             isOpaque = false; alignmentX = 0f
             add(Theme.button("Guardar clave") {
                 val k = String(key.password).trim()
-                if (k.isNotEmpty()) { Config.anthropicKey = k; key.text = ""; bubble("¡Listo! Ya podemos hablar.", mine = false) }
+                if (k.isNotEmpty()) {
+                    if (k.startsWith("sk-ant-")) Config.anthropicKey = k else Config.geminiKey = k
+                    key.text = ""; refreshChat(); bubble("¡Listo! Ya podemos hablar.", mine = false)
+                }
             })
-            add(Theme.button("Abrir la consola", Theme.Kind.SOFT) { Win.openUrl("https://console.anthropic.com/settings/keys") })
+            add(Theme.button("Crear la clave", Theme.Kind.SOFT, Ico.Kind.GLOBE) { Win.openUrl("https://aistudio.google.com/apikey") })
         })
         card.maximumSize = Dimension(Int.MAX_VALUE, card.preferredSize.height)
         messages.add(card)
@@ -232,21 +274,67 @@ object AiOrb {
         Thread {
             setState(State.THINKING, "Pensando…")
             val reply = ask(t)
-            bubble(reply, mine = false)
+            bubble(reply.text, mine = false, links = reply.links)
             setState(State.IDLE, "")
         }.apply { isDaemon = true; start() }
     }
 
-    private fun ask(t: String): String = try {
-        chat.send(t) { tool -> setState(State.THINKING, "Usando: ${tool.replace('_', ' ')}…") }
+    /** Si cambió la clave (de Claude a Gemini o al revés), empieza una conversación nueva con la otra IA. */
+    private fun refreshChat() {
+        if (chatIsGemini != Ai.usesGemini) { chat = Ai.newChat(); chatIsGemini = Ai.usesGemini }
+    }
+
+    /** Foto de la pantalla (JPEG, máximo 1280 px de ancho), solo si la persona lo permitió. */
+    private fun screenshot(): ByteArray? {
+        if (!Config.aiSeeScreen || !Ai.usesGemini) return null
+        return try {
+            val r = java.awt.Rectangle(java.awt.Toolkit.getDefaultToolkit().screenSize)
+            val shot = java.awt.Robot().createScreenCapture(r)
+            val scale = minOf(1.0, 1280.0 / shot.width)
+            val w = (shot.width * scale).toInt(); val h = (shot.height * scale).toInt()
+            val small = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            small.createGraphics().apply {
+                setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+                drawImage(shot, 0, 0, w, h, null); dispose()
+            }
+            java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(small, "jpg", it) }.toByteArray()
+        } catch (e: Exception) { Log.w("pantalla: ${e.message}"); null }
+    }
+
+    private fun ask(t: String): Ai.Reply = try {
+        refreshChat()
+        chat.send(t, screenshot()) { tool ->
+            setState(State.THINKING, if (tool == "buscar_web") "Buscando en internet…" else "Usando: ${tool.replace('_', ' ')}…")
+        }
     } catch (e: Exception) {
         Log.w("IA: ${e.message}")
         val m = e.message.orEmpty()
-        when {
-            m.contains("401") || m.contains("authentication", true) -> "La clave de API no sirve. Revísala y pégala de nuevo."
-            m.contains("credit", true) || m.contains("billing", true) -> "La cuenta de Anthropic no tiene saldo. Agrega crédito en console.anthropic.com."
+        val code = (e as? Gemini.ApiError)?.code ?: 0
+        Ai.Reply(when {
+            code == 400 && m.contains("API key", true) -> "La clave de Gemini no sirve. Revísala y pégala de nuevo."
+            code == 403 || m.contains("401") || m.contains("authentication", true) -> "La clave de la IA no sirve. Revísala y pégala de nuevo."
+            code == 429 -> "Gemini dice que hice demasiadas preguntas seguidas. Espera un minuto y seguimos."
+            m.contains("credit", true) || m.contains("billing", true) -> "La cuenta de la IA no tiene saldo."
             else -> "No pude conectarme con la IA (¿hay internet?)."
+        })
+    }
+
+    /** Habla con la voz natural de Gemini; si no se puede, con la voz de Windows. */
+    private fun speak(text: String) {
+        val clean = text.replace(Regex("[*_#`>]+"), "").trim()
+        if (Ai.usesGemini && Config.aiNaturalVoice) {
+            val pcm = Gemini.speech(clean)
+            if (pcm != null) { Mic.play(pcm); return }
         }
+        Voice.sayAndWait(clean)
+    }
+
+    /** Escucha una frase: con Gemini graba el micrófono y la transcribe; con Claude usa el reconocimiento de Windows. */
+    private fun hear(): String {
+        if (!Ai.usesGemini) return Listen.once()
+        val wav = Mic.record() ?: return ""
+        setState(State.THINKING, "Entendiendo…")
+        return Gemini.transcribe(wav)
     }
 
     // ---------- En vivo (voz) ----------
@@ -257,20 +345,22 @@ object AiOrb {
 
     private fun stopLive() {
         live = false
-        Listen.stop(); Voice.stop()
+        Listen.stop(); Voice.stop(); Mic.stop()
         setState(State.IDLE, "")
-        SwingUtilities.invokeLater { liveButton.text = "🎙 Hablar en vivo" }
+        SwingUtilities.invokeLater { liveButton.text = "Hablar en vivo"; liveButton.icon = Ico(Ico.Kind.MIC, 16, Color.WHITE) }
     }
 
     private fun startLive() {
         if (!Ai.ready) { showKeyCard(); return }
         live = true
-        SwingUtilities.invokeLater { liveButton.text = "⏹ Terminar" }
+        SwingUtilities.invokeLater { liveButton.text = "Terminar"; liveButton.icon = Ico(Ico.Kind.STOP, 16, Color.WHITE) }
         Thread {
             var silent = 0
             while (live) {
                 setState(State.LISTENING, "Te escucho… (di \"adiós\" para terminar)")
-                val heard = try { Listen.once() } catch (e: Listen.NoRecognizer) {
+                val heard = try { hear() } catch (e: Listen.NoRecognizer) {
+                    bubble(e.message.orEmpty(), mine = false); stopLive(); break
+                } catch (e: Mic.NoMic) {
                     bubble(e.message.orEmpty(), mine = false); stopLive(); break
                 } catch (e: Exception) { Log.w("escuchar: ${e.message}"); "" }
                 if (!live) break
@@ -282,14 +372,14 @@ object AiOrb {
                 bubble(heard, mine = true)
                 if (BYE.containsMatchIn(heard)) {
                     val bye = "¡Hasta luego! Sigue así."
-                    bubble(bye, mine = false); setState(State.SPEAKING, "Hablando…"); Voice.sayAndWait(bye); stopLive(); break
+                    bubble(bye, mine = false); setState(State.SPEAKING, "Hablando…"); speak(bye); stopLive(); break
                 }
                 setState(State.THINKING, "Pensando…")
                 val reply = ask(heard)
-                bubble(reply, mine = false)
+                bubble(reply.text, mine = false, links = reply.links)
                 if (!live) break
                 setState(State.SPEAKING, "Hablando…")
-                Voice.sayAndWait(reply)
+                speak(reply.text)
             }
         }.apply { isDaemon = true; start() }
     }

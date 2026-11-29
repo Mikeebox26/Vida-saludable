@@ -29,6 +29,8 @@ object Protection {
         Policy(key, "ForceGoogleSafeSearch", DWORD, "1"),
         Policy(key, "ForceYouTubeRestrict", DWORD, "2"),       // 2 = modo restringido estricto
         Policy(key, "DnsOverHttpsMode", SZ, "off"),
+        Policy(key, "DefaultPopupsSetting", DWORD, "2"),        // 2 = ventanas emergentes bloqueadas
+        Policy(key, "AbusiveExperienceInterventionEnforce", DWORD, "1"),
     )
 
     private val POLICIES = chromium(CHROME) + chromium(BRAVE) + listOf(
@@ -39,6 +41,9 @@ object Protection {
         Policy(EDGE, "ForceYouTubeRestrict", DWORD, "2"),
         Policy(EDGE, "ForceBingSafeSearch", DWORD, "2"),
         Policy(EDGE, "DnsOverHttpsMode", SZ, "off"),
+        Policy(EDGE, "DefaultPopupsSetting", DWORD, "2"),
+        Policy("$FIREFOX\\PopupBlocking", "Default", DWORD, "1"),
+        Policy("$FIREFOX\\PopupBlocking", "Locked", DWORD, "1"),
         Policy(FIREFOX, "DisablePrivateBrowsing", DWORD, "1"),
         Policy("$FIREFOX\\DNSOverHTTPS", "Enabled", DWORD, "0"),
         Policy("$FIREFOX\\DNSOverHTTPS", "Locked", DWORD, "1"),
@@ -72,9 +77,10 @@ object Protection {
             sb.append("\r\n")
         }
         val sites = Blocklist.BLOCKED_SITES
+        val searches = blockedSearches()
         for (key in URL_BLOCKLISTS) {
             sb.append("[-${hkey(key)}]\r\n\r\n[${hkey(key)}]\r\n")
-            sites.forEachIndexed { i, d -> sb.append("${str((i + 1).toString())}=${str(d)}\r\n") }
+            (sites + searches).forEachIndexed { i, d -> sb.append("${str((i + 1).toString())}=${str(d)}\r\n") }
             sb.append("\r\n")
         }
         sb.append("[-${hkey(FIREFOX_BLOCK)}]\r\n\r\n[${hkey(FIREFOX_BLOCK)}]\r\n")
@@ -86,6 +92,23 @@ object Protection {
         val r = Win.run("reg", "import", f.absolutePath, timeoutSec = 30)
         if (r.code != 0) Log.w("reg import: ${r.out}")
         f.delete()
+    }
+
+    /** Buscadores y su parámetro de búsqueda. */
+    private val ENGINES = listOf(
+        "google.com/search?q=", "bing.com/search?q=", "duckduckgo.com/?q=", "search.brave.com/search?q=",
+        "youtube.com/results?search_query=", "search.yahoo.com/search?p=", "yandex.com/search/?text=",
+    )
+
+    /**
+     * Búsquedas que el propio navegador se niega a abrir (no llega a mostrar resultados ni enlaces): las que
+     * empiezan con una palabra prohibida. Las demás las tapa el vigilante al instante y luego se borran del historial.
+     */
+    private fun blockedSearches(): List<String> {
+        val words = (Config.keywords + listOf("sexo", "porno", "xxx", "desnudas", "nudes", "hentai", "onlyfans", "pornhub", "xvideos", "xnxx"))
+            .map { it.lowercase().trim() }.filter { it.length >= 3 && it.all { c -> c in 'a'..'z' || c in '0'..'9' } }
+            .distinct().take(60)
+        return ENGINES.flatMap { e -> words.map { "$e$it*" } }
     }
 
     /** Quita todo (solo con PIN). */

@@ -36,8 +36,8 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
     private val results = JPanel(GridLayout(0, 4, 14, 14)).apply { isOpaque = false }
     private val status = Theme.label("", 14f, Theme.MUTED)
     private val images = Executors.newFixedThreadPool(4) { Thread(it).apply { isDaemon = true } }
-    private val tabRecommended = Theme.button("⭐ Recomendados", Theme.Kind.PRIMARY) { show(Tab.RECOMMENDED) }
-    private val tabRecent = Theme.button("🕒 Recientes", Theme.Kind.SOFT) { show(Tab.RECENT) }
+    private val tabRecommended = Theme.button("Recomendados", Theme.Kind.PRIMARY, Ico.Kind.STAR) { show(Tab.RECOMMENDED) }
+    private val tabRecent = Theme.button("Recientes", Theme.Kind.SOFT, Ico.Kind.CLOCK) { show(Tab.RECENT) }
 
     private enum class Tab { RECOMMENDED, RECENT, SEARCH }
 
@@ -48,7 +48,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         val head = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         val banner = Theme.Banner(BorderLayout(), Theme.PURPLE, Color(0x2A, 0x6F, 0x97)).apply { alignmentX = 0f }
         val bText = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        bText.add(Theme.label("🌱  Crece TV", 26f, Color.WHITE, bold = true))
+        bText.add(Theme.label("Crece TV", 26f, Color.WHITE, bold = true, icon = Ico.Kind.LEAF))
         bText.add(Theme.gap(4))
         bText.add(Theme.label("Videos de tus temas para limpiar tu algoritmo: sin Shorts, sin contenido sexual y en modo restringido.", 14f, Color(0xE8, 0xE0, 0xFF)))
         banner.add(bText, BorderLayout.CENTER)
@@ -60,8 +60,8 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         bar.add(tabRecent)
         bar.add(Theme.gap(12))
         bar.add(search)
-        bar.add(Theme.button("🔍 Buscar") { run(search.text) })
-        bar.add(Theme.button("⚙ Mis temas", Theme.Kind.SOFT) { editTopics() })
+        bar.add(Theme.button("Buscar", icon = Ico.Kind.SEARCH) { run(search.text) })
+        bar.add(Theme.button("Mis temas", Theme.Kind.SOFT, Ico.Kind.GEAR) { editTopics() })
         search.addActionListener { run(search.text) }
         head.add(bar)
         head.add(Theme.gap(10))
@@ -140,7 +140,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         }.apply { isDaemon = true }.start()
     }
 
-    /** El reproductor se abre encima de la ventana de Crece TV. */
+    /** El video se abre en una ventana flotante que se puede mover y agrandar. */
     private fun play(v: YouTube.Video) {
         val w = SwingUtilities.getWindowAncestor(this)
         YouTube.play(v, w?.bounds)
@@ -158,7 +158,13 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
                     g2.clip = java.awt.geom.RoundRectangle2D.Float(0f, 0f, width.toFloat(), height.toFloat(), 14f, 14f)
                     val img = image
-                    if (img != null) g2.drawImage(img, 0, 0, width, height, null)
+                    if (img != null) {
+                        // Recorte tipo "cubrir": llena el cuadro sin estirar la imagen.
+                        val iw = img.getWidth(null).coerceAtLeast(1); val ih = img.getHeight(null).coerceAtLeast(1)
+                        val sc = maxOf(width.toDouble() / iw, height.toDouble() / ih)
+                        val dw = (iw * sc).toInt(); val dh = (ih * sc).toInt()
+                        g2.drawImage(img, (width - dw) / 2, (height - dh) / 2, dw, dh, null)
+                    }
                     else { g2.color = Theme.GREEN_LIGHT; g2.fillRect(0, 0, width, height) }
                     if (v.length.isNotBlank()) {
                         g2.font = Theme.font(11.5f, bold = true)
@@ -183,7 +189,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             if (v.views.isNotBlank()) info.add(Theme.label(v.views, 11.5f, Theme.MUTED))
             add(info, BorderLayout.CENTER)
             val buttons = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { isOpaque = false }
-            buttons.add(chip("▶ Ver", Theme.Kind.PRIMARY) { play(v) })
+            buttons.add(chip("Ver", Theme.Kind.PRIMARY, Ico.Kind.PLAY) { play(v) })
             add(buttons, BorderLayout.SOUTH)
             images.execute {
                 try {
@@ -194,7 +200,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         }
     }
 
-    private fun chip(text: String, kind: Theme.Kind, action: () -> Unit) = Theme.button(text, kind, action).apply {
+    private fun chip(text: String, kind: Theme.Kind, icon: Ico.Kind? = null, action: () -> Unit) = Theme.button(text, kind, icon, action).apply {
         font = Theme.font(12.5f, bold = true); margin = java.awt.Insets(5, 12, 5, 12)
     }
 
