@@ -26,8 +26,11 @@ import javax.swing.JScrollPane
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 
-/** YouTube sano dentro de la app: buscador, tus temas y canales favoritos, y videos sin Shorts ni contenido sexual. */
-class YouTubePanel : JPanel(BorderLayout(0, 14)) {
+/**
+ * Crece TV: programa propio de videos para aprender. Buscador, tus temas y canales favoritos, y videos sin
+ * Shorts ni contenido sexual (los videos vienen de YouTube con búsqueda segura estricta).
+ */
+class CrecePanel : JPanel(BorderLayout(0, 14)) {
 
     private val search = Theme.field("", 30)
     private val longOnly = JCheckBox("Solo videos largos (más de 20 min)").apply { isOpaque = false; foreground = Theme.MUTED; font = Theme.font(13f) }
@@ -41,11 +44,11 @@ class YouTubePanel : JPanel(BorderLayout(0, 14)) {
         border = BorderFactory.createEmptyBorder(20, 24, 20, 24)
 
         val head = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        val banner = Theme.Banner(BorderLayout(), Color(0xC6, 0x3D, 0x3D), Color(0x7A, 0x1F, 0x2E)).apply { alignmentX = 0f }
+        val banner = Theme.Banner(BorderLayout(), Theme.PURPLE, Color(0x2A, 0x6F, 0x97)).apply { alignmentX = 0f }
         val bText = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        bText.add(Theme.label("▶  YouTube sano", 26f, Color.WHITE, bold = true))
+        bText.add(Theme.label("🌱  Crece TV", 26f, Color.WHITE, bold = true))
         bText.add(Theme.gap(4))
-        bText.add(Theme.label("Solo lo que te hace crecer: sin Shorts, búsqueda segura estricta y sin contenido sexual.", 14f, Color(0xFF, 0xE3, 0xE3)))
+        bText.add(Theme.label("Videos para aprender y crecer: sin Shorts, sin contenido sexual y con búsqueda segura.", 14f, Color(0xE8, 0xE0, 0xFF)))
         banner.add(bText, BorderLayout.CENTER)
         head.add(banner)
         head.add(Theme.gap(12))
@@ -71,7 +74,7 @@ class YouTubePanel : JPanel(BorderLayout(0, 14)) {
         }).apply { border = null; isOpaque = false; viewport.isOpaque = false }, BorderLayout.CENTER)
 
         val opts = JPanel(FlowLayout(FlowLayout.LEFT, 12, 0)).apply { isOpaque = false }
-        opts.add(JCheckBox("Si abro youtube.com en el navegador, traerme aquí", Config.redirectYoutube).apply {
+        opts.add(JCheckBox("Si abro youtube.com en el navegador, abrir Crece TV", Config.redirectYoutube).apply {
             isOpaque = false; foreground = Theme.MUTED; font = Theme.font(13f)
             addActionListener { Config.redirectYoutube = isSelected }
         })
@@ -109,9 +112,11 @@ class YouTubePanel : JPanel(BorderLayout(0, 14)) {
     private fun showIntro() {
         results.removeAll()
         status.text = if (YouTube.canSearch) "Escribe qué quieres aprender o toca uno de tus temas."
-        else "Para buscar, inicia sesión con Google en \"Cuenta y PIN\". Mientras tanto, toca un tema o un canal para verlo en YouTube con modo restringido."
+        else "Para buscar, inicia sesión con Google en \"Cuenta y PIN\". Mientras tanto, toca un tema o un canal y se abrirá con búsqueda segura."
         results.revalidate(); results.repaint()
     }
+
+    fun searchFor(q: String) { search.text = q; run(q) }
 
     private fun run(query: String) {
         val q = query.trim()

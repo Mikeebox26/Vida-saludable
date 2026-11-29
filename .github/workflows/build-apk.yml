@@ -70,6 +70,7 @@ jobs:
             --main-class com.vidasaludable.desktop.MainKt \
             --app-version "$VS_VERSION" --vendor "Vida Saludable" \
             --java-options "-Dfile.encoding=UTF-8" \
+            --add-launcher VidaSaludable-Claude=desktop/claude-launcher.properties \
             --dest desktop/build/jpackage
       - name: Crear instalador
         shell: pwsh

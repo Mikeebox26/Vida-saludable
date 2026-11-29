@@ -76,6 +76,57 @@ object Apps {
         return apps
     }
 
+    /** Accesos directos de programas del escritorio de Windows (sin archivos ni carpetas). */
+    class Shortcut(val name: String, val file: File, val exe: String?) {
+        val icon: Icon? by lazy { runCatching { FileSystemView.getFileSystemView().getSystemIcon(file, 48, 48) }.getOrNull() }
+        val isYoutube get() = name.lowercase().contains("youtube")
+    }
+
+    @Volatile var desktop: List<Shortcut> = emptyList()
+        private set
+
+    fun loadDesktop(): List<Shortcut> {
+        if (!Win.isWindows) return emptyList()
+        val script = """
+            [Console]::OutputEncoding = [Text.Encoding]::UTF8
+            ${'$'}sh = New-Object -ComObject WScript.Shell
+            foreach (${'$'}d in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'))) {
+              Get-ChildItem -Path ${'$'}d -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
+                ${'$'}t = ''
+                try { ${'$'}t = ${'$'}sh.CreateShortcut(${'$'}_.FullName).TargetPath } catch {}
+                'LNK|' + ${'$'}_.BaseName + '|' + ${'$'}_.FullName + '|' + ${'$'}t
+              }
+            }
+        """.trimIndent()
+        val list = Win.powershell(script, timeoutSec = 40).out.lines().filter { it.startsWith("LNK|") }.mapNotNull { line ->
+            val p = line.split('|')
+            if (p.size < 3) return@mapNotNull null
+            val name = p[1].trim(); val path = p[2].trim(); val target = p.getOrNull(3)?.trim().orEmpty()
+            val low = name.lowercase(); val t = target.lowercase()
+            when {
+                name.isEmpty() || name.equals("Vida Saludable", true) -> null
+                SKIP_WORDS.any { low.contains(it) } -> null
+                // Solo programas: el destino es un .exe o una app de la Tienda (sin destino). Nada de archivos ni carpetas.
+                target.isNotEmpty() && !t.endsWith(".exe") -> null
+                t.endsWith(".exe") && File(t).name.let { it in SKIP_EXES || it.startsWith("unins") } -> null
+                else -> Shortcut(name, File(path), if (t.endsWith(".exe")) File(t).name else null)
+            }
+        }.distinctBy { it.name.lowercase() }
+        desktop = list
+        return list
+    }
+
+    /** Abre un acceso directo como usuario normal (no como administrador). */
+    fun open(s: Shortcut) {
+        try { ProcessBuilder("explorer.exe", s.file.absolutePath).start() } catch (e: Exception) { Log.w("No se pudo abrir ${s.name}: ${e.message}") }
+    }
+
+    fun blocked(s: Shortcut): Boolean {
+        if (!Config.researchMode || !Config.protectionOn) return false
+        val exe = s.exe ?: return false
+        return !Watcher.allowedDuringResearch(exe)
+    }
+
     /** ¿Está bloqueado ahora (modo investigación)? */
     fun blocked(app: App): Boolean {
         if (!Config.researchMode || !Config.protectionOn) return false

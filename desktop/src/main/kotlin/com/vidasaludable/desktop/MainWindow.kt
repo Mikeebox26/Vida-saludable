@@ -50,7 +50,8 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
     }
     private val accountLabel = Theme.label("", 15f, Theme.TEXT, bold = true)
     private val backupLabel = Theme.label("", 13f, Theme.MUTED)
-    private val home = HomePanel()
+    /** El escritorio Vida Saludable (lo crea Main). */
+    var desktop: DesktopWindow? = null
 
     init {
         iconImage = Tray.icon
@@ -76,11 +77,10 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             side.add(item)
             side.add(Theme.gap(4))
         }
-        section("inicio", "🏠", "Inicio", home)
+        section("inicio", "🖥", "Escritorio", deskTab())
         section("proteccion", "🛡", "Protección", protectionTab())
         section("uso", "⏱", "Uso del tiempo", usageTab())
         section("agenda", "📅", "Agenda", agendaTab())
-        section("videos", "▶", "YouTube sano", YouTubePanel())
         section("cuenta", "👤", "Cuenta y PIN", accountTab())
         side.add(javax.swing.Box.createVerticalGlue())
         side.add(JLabel("Protección siempre encendida").apply {
@@ -93,7 +93,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         contentPane.add(content, BorderLayout.CENTER)
         select("inicio")
         // Si abre youtube.com en el navegador, se viene a YouTube sano.
-        Watcher.onYoutubeHome = { SwingUtilities.invokeLater { select("videos"); showWindow() } }
+        Watcher.onYoutubeHome = { CreceWindow.open() }
         pack()
         setSize(1180, 780)
         setLocationRelativeTo(null)
@@ -108,11 +108,6 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         refresh()
     }
 
-    /** Al encender el computador: la pantalla de inicio a pantalla completa. */
-    fun showHome() {
-        select("inicio")
-        showWindow(maximized = true)
-    }
 
     private fun select(key: String) {
         cards.show(content, key)
@@ -181,6 +176,29 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             else -> "Falta el ID de cliente de Google (ver abajo)"
         }
         backupLabel.text = if (Config.lastBackup.isNotBlank()) "Último guardado en tu cuenta: ${Config.lastBackup}" else ""
+    }
+
+    // ---------- Escritorio ----------
+
+    private fun deskTab(): JComponent {
+        val p = page("Escritorio Vida Saludable",
+            "Al encender el computador aparece un escritorio propio: tus programas (sin archivos ni carpetas), Crece TV y el " +
+                "calendario con la hora a la derecha. La barra de tareas de Windows sigue igual y los programas se abren encima. " +
+                "Abre cada ícono con doble clic, como en Windows. Clic derecho en el fondo para más opciones.")
+        val c = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        c.add(javax.swing.JCheckBox("Mostrar el escritorio Vida Saludable al encender el computador", Config.launcherOnStart).apply {
+            isOpaque = false; foreground = Theme.TEXT; font = Theme.font(14f); alignmentX = 0f
+            addActionListener { Config.launcherOnStart = isSelected }
+        })
+        c.add(Theme.gap(10))
+        c.add(row(
+            Theme.button("Mostrar el escritorio ahora") { desktop?.showDesktop() },
+            Theme.button("Abrir Crece TV", Theme.Kind.BLUE) { CreceWindow.open() },
+            Theme.button("Todos los programas", Theme.Kind.SOFT) { AllPrograms.open() },
+            Theme.button("Actualizar íconos", Theme.Kind.SOFT) { desktop?.reload() },
+        ))
+        p.add(c)
+        return scroll(p)
     }
 
     // ---------- Protección ----------
@@ -436,6 +454,20 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             },
         ))
         p.add(up)
+        p.add(Theme.gap(14))
+
+        val ai = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        ai.add(Theme.label("🤖 Claude (asistente)", 17f, Theme.GREEN_DARK, bold = true))
+        ai.add(Theme.text("Conecta la app de escritorio de Claude (claude.ai/download) para pedirle por chat que abra programas, busque en Crece TV, " +
+            "lea tu agenda, ponga límites más estrictos o active el modo investigación. Claude nunca puede apagar la protección, " +
+            "subir ni quitar límites, activar incógnito ni desinstalar: eso sigue pidiendo tu PIN."))
+        ai.add(row(Theme.button("Conectar con Claude") {
+            Thread {
+                val msg = try { McpServer.connectClaudeDesktop() } catch (e: Exception) { "No se pudo: ${e.message}" }
+                SwingUtilities.invokeLater { JOptionPane.showMessageDialog(this, msg) }
+            }.start()
+        }))
+        p.add(ai)
         p.add(Theme.gap(14))
 
         val pin = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }

@@ -21,6 +21,17 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - YouTube sano (YouTube.kt, YouTubePanel): búsqueda con la API oficial (safeSearch estricto, 4-20 min o más de 20, filtro ExplicitText), temas y canales favoritos guardados en la cuenta; los videos se abren en Edge modo app (embed). Abrir youtube.com en el navegador cierra la pestaña y abre YouTube sano.
 - Actualización sola (Updater.kt): cada 6 h revisa la última Release, baja VidaSaludable-Windows-*.exe y lo instala en silencio. Mateo eligió hacer público el repositorio (token opcional si vuelve a ser privado).
 
+## Windows: escritorio propio y Crece TV (2026-11-29)
+- Escritorio Vida Saludable (DesktopWindow): ventana sin bordes del tamaño del área de trabajo (la barra de tareas queda), detrás de los programas (SetWindowPos HWND_BOTTOM y luego Progman/WorkerW más abajo). Íconos estilo Windows (doble clic) solo de accesos directos a programas del escritorio de Windows (.lnk a .exe o apps de la Tienda; sin archivos ni carpetas), más Vida Saludable, Crece TV y "Todos los programas". El acceso directo de YouTube se reemplaza por Crece TV. Calendario y hora a la derecha. Se muestra al iniciar (opción en "Escritorio").
+- Crece TV (CreceWindow + CrecePanel, nombre elegido por Mateo): programa aparte con su ventana e ícono (también acceso en el menú Inicio con `--crece`). No se llama YouTube; los videos vienen de YouTube (API, búsqueda segura) y se ven en Edge modo app. Abrir youtube.com abre Crece TV.
+- No se reemplazó explorer.exe como shell (se pierde barra de tareas/menú Inicio y si falla queda pantalla negra).
+
+## Windows: Claude como asistente (MCP, 2026-11-29)
+- Conector MCP local: `VidaSaludable-Claude.exe` (segundo lanzador de jpackage, `--mcp`) habla JSON-RPC por stdio y reenvía a la app abierta por 127.0.0.1:47623 (Assistant.kt, McpServer.kt, Json.kt).
+- Botón "Conectar con Claude" (Cuenta y PIN) agrega `vida-saludable` a `%APPDATA%\Claude\claude_desktop_config.json` (respaldo en claude_desktop_config.respaldo.json). Requiere Claude Desktop y reiniciarlo.
+- Herramientas: estado, listar/abrir programas, agenda, buscar en Crece TV, abrir ventanas, uso del tiempo, poner límite (solo igual o más bajo), modo investigación, agregar tema o palabra prohibida, decir en voz alta, alarma de prueba.
+- Límite a propósito: Claude NO puede apagar la protección, subir/quitar límites, habilitar incógnito ni desinstalar (no existen esas herramientas; siguen con PIN).
+
 ## Qué hace hoy
 - Inicio con tarjetas: Filtros, Uso del tiempo, Agenda con alarma.
 - Filtro DNS (VpnService solo DNS, upstream CleanBrowsing Family, SafeSearch/YouTube restringido; bloquea adultos, citas, préstamos, DoH). Solo se apaga con PIN.
