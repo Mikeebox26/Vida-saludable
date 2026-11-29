@@ -70,6 +70,7 @@ object Theme {
         init {
             isContentAreaFilled = false; isFocusPainted = false; isBorderPainted = false; isOpaque = false
             foreground = kind.fg
+            background = kind.bg
             font = font(14f, bold = true)
             margin = Insets(9, 18, 9, 18)
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
@@ -84,8 +85,8 @@ object Theme {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
             g2.color = when {
                 !isEnabled -> Color(0xC9, 0xD3, 0xCE)
-                hover -> kind.bg.brighter()
-                else -> kind.bg
+                hover -> background.brighter()
+                else -> background
             }
             g2.fillRoundRect(0, 0, width, height, 18, 18)
             g2.dispose()

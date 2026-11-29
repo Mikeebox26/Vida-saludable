@@ -6,10 +6,18 @@ object Voice {
     @Volatile private var speaking: Process? = null
 
     fun say(text: String) {
+        Thread { sayAndWait(text) }.apply { isDaemon = true; start() }
+    }
+
+    /** Calla la voz si está hablando. */
+    fun stop() { speaking?.destroy() }
+
+    /** Habla y espera a que termine (la conversación de la esfera espera antes de volver a escuchar). */
+    fun sayAndWait(text: String) {
         if (!Win.isWindows) return
         val clean = clean(text)
         if (clean.isBlank()) return
-        Thread {
+        run {
             speaking?.destroy()
             val script = "Add-Type -AssemblyName System.Speech; " +
                 "\$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; " +
@@ -18,11 +26,13 @@ object Voice {
             try {
                 val pb = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
                 pb.environment()["VS_TEXTO"] = clean
-                speaking = pb.redirectErrorStream(true).start().also { it.inputStream.readAllBytes(); it.waitFor() }
+                val proc = pb.redirectErrorStream(true).start()
+                speaking = proc
+                proc.inputStream.readAllBytes(); proc.waitFor()
             } catch (e: Exception) {
                 Log.w("voz: ${e.message}")
             }
-        }.apply { isDaemon = true; start() }
+        }
     }
 
     /** Sin enlaces, emojis ni símbolos raros, para que la voz no lea basura. */

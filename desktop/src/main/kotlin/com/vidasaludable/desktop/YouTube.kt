@@ -23,8 +23,8 @@ object YouTube {
      * sesión de Google o clave de API, usa la API oficial con búsqueda segura estricta.
      * Nunca devuelve Shorts (menos de 3 minutos) ni títulos sexuales. [long] = solo más de 20 minutos.
      */
-    fun search(query: String, long: Boolean = false): List<Video> {
-        val found = try { searchPublic(query, long) } catch (e: Exception) {
+    fun search(query: String, long: Boolean = false, recent: Boolean = false): List<Video> {
+        val found = try { searchPublic(query, long, recent) } catch (e: Exception) {
             Log.w("Crece TV: búsqueda pública falló: ${e.message}")
             if (!canApi) throw e
             searchApi(query, long)
@@ -36,9 +36,9 @@ object YouTube {
 
     private const val CLIENT_VERSION = "2.20241126.01.00"
 
-    private fun searchPublic(query: String, long: Boolean): List<Video> {
-        // EgIQAQ = solo videos; EgQQARgC = videos de más de 20 minutos.
-        val params = if (long) "EgQQARgC" else "EgIQAQ%3D%3D"
+    private fun searchPublic(query: String, long: Boolean, recent: Boolean): List<Video> {
+        // EgIQAQ = solo videos; EgQQARgC = videos de más de 20 minutos; CAISAhAB = solo videos, los más recientes primero.
+        val params = when { recent -> "CAISAhAB"; long -> "EgQQARgC"; else -> "EgIQAQ%3D%3D" }
         val body = "{\"context\":{\"client\":{\"clientName\":\"WEB\",\"clientVersion\":\"$CLIENT_VERSION\",\"hl\":\"es\",\"gl\":\"CO\"}}," +
             "\"query\":${Json.quote(query)},\"params\":\"${java.net.URLDecoder.decode(params, "UTF-8")}\"}"
         val c = java.net.URI("https://www.youtube.com/youtubei/v1/search?prettyPrint=false").toURL().openConnection() as java.net.HttpURLConnection
@@ -77,7 +77,8 @@ object YouTube {
                         if (id != null && secs >= minSecs)
                             out += Video(id, runs(v["title"]), runs(v["ownerText"]).ifBlank { runs(v["longBylineText"]) },
                                 "https://i.ytimg.com/vi/$id/mqdefault.jpg", length,
-                                runs(v["shortViewCountText"]).ifBlank { runs(v["viewCountText"]) }, secs)
+                                listOf(runs(v["shortViewCountText"]).ifBlank { runs(v["viewCountText"]) }, runs(v["publishedTimeText"]))
+                                    .filter { it.isNotBlank() }.joinToString(" · "), secs)
                     }
                     o.values.forEach { walk(it) }
                 }

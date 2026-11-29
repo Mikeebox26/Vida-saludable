@@ -33,11 +33,13 @@ import javax.swing.SwingUtilities
 class CrecePanel : JPanel(BorderLayout(0, 14)) {
 
     private val search = Theme.field("", 30)
-    private val longOnly = JCheckBox("Solo videos largos (más de 20 min)").apply { isOpaque = false; foreground = Theme.MUTED; font = Theme.font(13f) }
     private val results = JPanel(GridLayout(0, 4, 14, 14)).apply { isOpaque = false }
     private val status = Theme.label("", 14f, Theme.MUTED)
-    private val chips = JPanel().apply { isOpaque = false; alignmentX = 0f; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
     private val images = Executors.newFixedThreadPool(4) { Thread(it).apply { isDaemon = true } }
+    private val tabRecommended = Theme.button("⭐ Recomendados", Theme.Kind.PRIMARY) { show(Tab.RECOMMENDED) }
+    private val tabRecent = Theme.button("🕒 Recientes", Theme.Kind.SOFT) { show(Tab.RECENT) }
+
+    private enum class Tab { RECOMMENDED, RECENT, SEARCH }
 
     init {
         isOpaque = false
@@ -48,23 +50,24 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         val bText = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         bText.add(Theme.label("🌱  Crece TV", 26f, Color.WHITE, bold = true))
         bText.add(Theme.gap(4))
-        bText.add(Theme.label("Videos para aprender y crecer: sin Shorts, sin contenido sexual y con búsqueda segura.", 14f, Color(0xE8, 0xE0, 0xFF)))
+        bText.add(Theme.label("Videos de tus temas para limpiar tu algoritmo: sin Shorts, sin contenido sexual y en modo restringido.", 14f, Color(0xE8, 0xE0, 0xFF)))
         banner.add(bText, BorderLayout.CENTER)
         head.add(banner)
         head.add(Theme.gap(12))
 
         val bar = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply { isOpaque = false; alignmentX = 0f }
+        bar.add(tabRecommended)
+        bar.add(tabRecent)
+        bar.add(Theme.gap(12))
         bar.add(search)
-        bar.add(Theme.button("Buscar") { run(search.text) })
-        bar.add(Theme.button("🏠 Para ti", Theme.Kind.SOFT) { search.text = ""; showIntro() })
-        bar.add(longOnly)
+        bar.add(Theme.button("🔍 Buscar") { run(search.text) })
+        bar.add(Theme.button("⚙ Mis temas", Theme.Kind.SOFT) { editTopics() })
         search.addActionListener { run(search.text) }
         head.add(bar)
-        head.add(Theme.gap(8))
-        head.add(chips)
+        head.add(Theme.gap(10))
         add(head, BorderLayout.NORTH)
 
-        val wrap = JPanel(BorderLayout()).apply { isOpaque = false; add(status, BorderLayout.NORTH); add(results, BorderLayout.CENTER) }
+        val wrap = JPanel(BorderLayout(0, 10)).apply { isOpaque = false; add(status, BorderLayout.NORTH); add(results, BorderLayout.CENTER) }
         add(JScrollPane(object : JPanel(BorderLayout()), javax.swing.Scrollable {
             init { isOpaque = false; add(wrap, BorderLayout.NORTH) }
             override fun getPreferredScrollableViewportSize() = preferredSize
@@ -73,50 +76,38 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             override fun getScrollableTracksViewportWidth() = true
             override fun getScrollableTracksViewportHeight() = false
         }).apply { border = null; isOpaque = false; viewport.isOpaque = false }, BorderLayout.CENTER)
-
-        val opts = JPanel(FlowLayout(FlowLayout.LEFT, 12, 0)).apply { isOpaque = false }
-        opts.add(JCheckBox("Si abro youtube.com en el navegador, abrir Crece TV", Config.redirectYoutube).apply {
-            isOpaque = false; foreground = Theme.MUTED; font = Theme.font(13f)
-            addActionListener { Config.redirectYoutube = isSelected }
-        })
-        add(opts, BorderLayout.SOUTH)
-        fillChips()
-        showIntro()
+        show(Tab.RECOMMENDED)
     }
 
-    /** Temas propios (o los educativos) y canales favoritos, como botones rápidos. */
-    private fun fillChips() {
-        chips.removeAll()
-        fun rows(title: String, items: List<javax.swing.JComponent>) {
-            items.chunked(4).forEachIndexed { i, part ->
-                val r = JPanel(FlowLayout(FlowLayout.LEFT, 8, 4)).apply { isOpaque = false; alignmentX = 0f }
-                r.add(Theme.label(if (i == 0) title else "", 13f, Theme.MUTED, bold = true).apply { preferredSize = Dimension(80, 24) })
-                part.forEach { r.add(it) }
-                r.maximumSize = Dimension(Int.MAX_VALUE, r.preferredSize.height)
-                chips.add(r)
-            }
+    /** Los temas configurados para limpiar el algoritmo (o los educativos si aún no hay). */
+    private fun topics(): List<String> = Config.wantTopics.toList().filter { it.isNotBlank() }.ifEmpty { HealthyVideos.TOPICS }
+
+    private fun editTopics() {
+        val now = topics().joinToString(", ")
+        val t = JOptionPane.showInputDialog(this, "Tus temas, separados por comas (p. ej. finanzas, inglés, Blender, ejercicio):", now) ?: return
+        val list = t.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (list.isNotEmpty()) { Config.wantTopics = list; show(Tab.RECOMMENDED) }
+    }
+
+    private fun mark(tab: Tab) {
+        fun paint(b: javax.swing.JButton, on: Boolean) {
+            val k = if (on) Theme.Kind.PRIMARY else Theme.Kind.SOFT
+            b.background = k.bg; b.foreground = k.fg; b.repaint()
         }
-        val topics = Config.wantTopics.sorted().ifEmpty { HealthyVideos.TOPICS.take(9) }
-        rows("Mis temas:", topics.map { t -> chip(t, Theme.Kind.SOFT) { search.text = t; run(t) } } + chip("＋ tema", Theme.Kind.PRIMARY) {
-            val t = JOptionPane.showInputDialog(this, "¿Qué tema quieres ver más? (p. ej. finanzas, inglés, ejercicio)")?.trim()
-            if (!t.isNullOrEmpty()) { Config.wantTopics = Config.wantTopics + t; fillChips() }
-        })
-        val fav = Config.favChannels.ifEmpty { HealthyVideos.CHANNELS.map { it.first }.take(5).toSet() }
-        rows("Canales:", fav.sorted().map { c -> chip("★ $c", Theme.Kind.WARN) { search.text = c; run(c) } })
-        chips.revalidate(); chips.repaint()
+        paint(tabRecommended, tab == Tab.RECOMMENDED); paint(tabRecent, tab == Tab.RECENT)
     }
 
-    private fun chip(text: String, kind: Theme.Kind, action: () -> Unit) = Theme.button(text, kind, action).apply {
-        font = Theme.font(12.5f, bold = true); margin = java.awt.Insets(5, 12, 5, 12)
-    }
-
-    /** Portada "Para ti": al abrir, videos de tus temas mezclados, como la página de inicio pero sana. */
-    private fun showIntro() {
-        val topics = Config.wantTopics.toList().ifEmpty { HealthyVideos.TOPICS }.shuffled().take(3)
-        load("Para ti · ${topics.joinToString(", ")}", "Cargando videos para ti…") {
-            val lists = topics.map { t -> try { YouTube.search(t, longOnly.isSelected).take(8) } catch (e: Exception) { if (t == topics.last()) throw e; emptyList() } }
+    /** Recomendados: lo mejor de cada tema, mezclado. Recientes: lo más nuevo de tus temas. */
+    private fun show(tab: Tab) {
+        mark(tab)
+        val recent = tab == Tab.RECENT
+        val list = topics().shuffled().take(6)
+        load(if (recent) "Recientes de tus temas · ${list.joinToString(", ")}" else "Recomendados para ti · ${list.joinToString(", ")}",
+            "Cargando videos…") {
+            val lists = list.map { t -> try { YouTube.search(t, recent = recent).take(6) } catch (e: Exception) { Log.w("Crece TV $t: ${e.message}"); emptyList() } }
             val mixed = mutableListOf<YouTube.Video>()
-            for (i in 0 until 8) lists.forEach { l -> l.getOrNull(i)?.let { mixed += it } }
+            for (i in 0 until 6) lists.forEach { l -> l.getOrNull(i)?.let { mixed += it } }
+            if (mixed.isEmpty()) throw RuntimeException("no llegaron videos")
             mixed.distinctBy { it.id }
         }
     }
@@ -125,8 +116,9 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
 
     private fun run(query: String) {
         val q = query.trim()
-        if (q.isEmpty()) { showIntro(); return }
-        load("Resultados para “$q”", "Buscando “$q”…") { YouTube.search(q, longOnly.isSelected) }
+        if (q.isEmpty()) { show(Tab.RECOMMENDED); return }
+        mark(Tab.SEARCH)
+        load("Resultados para “$q”", "Buscando “$q”…") { YouTube.search(q) }
     }
 
     private var loadId = 0
@@ -142,7 +134,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
                 list.onSuccess { videos ->
                     status.text = if (videos.isEmpty()) "No encontré videos sanos aquí. Prueba otro tema." else title
                     videos.forEach { results.add(VideoCard(it)) }
-                }.onFailure { status.text = "No se pudo cargar (¿hay internet?): ${it.message}" }
+                }.onFailure { status.text = "No se pudieron cargar los videos (¿hay internet?): ${it.message}" }
                 results.revalidate(); results.repaint()
             }
         }.apply { isDaemon = true }.start()
@@ -192,9 +184,6 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             add(info, BorderLayout.CENTER)
             val buttons = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { isOpaque = false }
             buttons.add(chip("▶ Ver", Theme.Kind.PRIMARY) { play(v) })
-            buttons.add(chip("★ Canal", Theme.Kind.SOFT) {
-                Config.favChannels = Config.favChannels + v.channel; fillChips()
-            })
             add(buttons, BorderLayout.SOUTH)
             images.execute {
                 try {
@@ -203,6 +192,10 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
                 } catch (_: Exception) {}
             }
         }
+    }
+
+    private fun chip(text: String, kind: Theme.Kind, action: () -> Unit) = Theme.button(text, kind, action).apply {
+        font = Theme.font(12.5f, bold = true); margin = java.awt.Insets(5, 12, 5, 12)
     }
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")

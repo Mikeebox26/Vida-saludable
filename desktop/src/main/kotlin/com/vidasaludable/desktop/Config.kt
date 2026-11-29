@@ -123,11 +123,25 @@ object Config {
         get() = get("inicio_al_encender") != "no"
         set(v) = set("inicio_al_encender", if (v) "si" else "no")
 
+    /** Imagen de fondo elegida para el escritorio Vida Saludable (vacío = el fondo de Windows). */
+    var deskWallpaper: String
+        get() = get("fondo_escritorio").orEmpty()
+        set(v) = set("fondo_escritorio", v)
+
     var hideDesktop: Boolean
         get() = get("ocultar_escritorio") == "si"
         set(v) = set("ocultar_escritorio", if (v) "si" else "no")
 
     // ---------- Cuenta de Google ----------
+    /** Clave de API de Anthropic para la esfera de IA (no se respalda en Google). */
+    var anthropicKey: String
+        get() = get("clave_ia").orEmpty()
+        set(v) = set("clave_ia", v.trim())
+
+    var showOrb: Boolean
+        get() = get("esfera_ia") != "no"
+        set(v) = set("esfera_ia", if (v) "si" else "no")
+
     var googleEmail: String
         get() = get("google_correo") ?: ""
         set(v) = set("google_correo", v.ifEmpty { null })

@@ -33,7 +33,7 @@ Name: "{autodesktop}\Vida Saludable"; Filename: "{app}\VidaSaludable.exe"
 Name: "{autoprograms}\Crece TV"; Filename: "{app}\VidaSaludable.exe"; Parameters: "--crece"
 
 [Run]
-Filename: "{app}\VidaSaludable.exe"; Description: "Abrir Vida Saludable y encender la protección"; Flags: nowait postinstall
+Filename: "{app}\VidaSaludable.exe"; Parameters: "--fondo"; Description: "Encender la protección y el escritorio Vida Saludable"; Flags: nowait postinstall
 
 [Code]
 // Al actualizar, cierra la copia abierta para poder reemplazar los archivos (vuelve a abrirse al terminar).

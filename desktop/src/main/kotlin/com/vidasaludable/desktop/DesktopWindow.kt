@@ -43,7 +43,7 @@ import javax.swing.Timer
  */
 class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio Vida Saludable") {
 
-    private val wallpaper: Image? = wallpaperImage()
+    private var wallpaper: Image? = wallpaperImage()
     private val iconsArea = JPanel(null).apply { isOpaque = false }
     private val clock = Theme.label("", 44f, Color.WHITE, bold = true)
     private val greeting = Theme.label("", 17f, Color(0xE6, 0xF2, 0xEC))
@@ -101,6 +101,11 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
             add(JMenuItem("Abrir Vida Saludable (ajustes)").apply { addActionListener { openSettings() } })
             add(JMenuItem("Abrir Crece TV").apply { addActionListener { CreceWindow.open() } })
             add(JMenuItem("Actualizar íconos").apply { addActionListener { reload() } })
+            addSeparator()
+            add(JMenuItem("Cambiar fondo…").apply { addActionListener { chooseWallpaper() } })
+            add(JMenuItem("Usar el fondo de Windows").apply { addActionListener {
+                Config.deskWallpaper = ""; wallpaper = wallpaperImage(); repaint()
+            } })
         }
         iconsArea.componentPopupMenu = menu
         bg.componentPopupMenu = menu
@@ -110,15 +115,91 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         addWindowListener(object : WindowAdapter() {
             override fun windowActivated(e: WindowEvent) { Timer(250) { sendToBack() }.apply { isRepeats = false; start() } }
         })
+        // Win+D ("mostrar escritorio") minimiza todo: este escritorio vuelve al momento, porque ES el escritorio.
+        addWindowStateListener { e ->
+            if (e.newState and ICONIFIED != 0 && shown) Timer(120) { extendedState = NORMAL; sendToBack() }.apply { isRepeats = false; start() }
+        }
+        Timer(700) { guard() }.start()
         Timer(1000) { tick() }.start()
         tick()
         reload()
     }
 
+    private var shown = false
+
     fun showDesktop() {
         bounds = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        shown = true
         isVisible = true
         sendToBack()
+        // Reemplaza al escritorio de Windows: sus íconos y archivos se ocultan (sin reiniciar el Explorador).
+        Thread { windowsIcons(false) }.start()
+    }
+
+    fun chooseWallpaper() {
+        val ch = javax.swing.JFileChooser().apply {
+            dialogTitle = "Elige una imagen de fondo"
+            fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Imágenes", "jpg", "jpeg", "png", "bmp", "gif")
+        }
+        if (ch.showOpenDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return
+        val img = try { ImageIO.read(ch.selectedFile) } catch (_: Exception) { null }
+        if (img == null) { javax.swing.JOptionPane.showMessageDialog(this, "No pude abrir esa imagen."); return }
+        Config.deskWallpaper = ch.selectedFile.absolutePath
+        wallpaper = img
+        repaint()
+    }
+
+    /**
+     * Vigila que el escritorio Vida Saludable siga siendo el escritorio: si Windows lo minimizó o si el escritorio de
+     * Windows pasó al frente (Win+D, clic en "Mostrar escritorio"), lo vuelve a poner justo encima de él.
+     */
+    private fun guard() {
+        if (!shown || !Win.isWindows || !isDisplayable) return
+        try {
+            val u = User32.INSTANCE
+            val me = WinDef.HWND(Native.getComponentPointer(this))
+            if (u.IsIconic(me) || !u.IsWindowVisible(me)) {
+                u.ShowWindow(me, WinUser.SW_SHOWNOACTIVATE)
+                sendToBack()
+                return
+            }
+            val fg = u.GetForegroundWindow() ?: return
+            val buf = CharArray(64)
+            u.GetClassName(fg, buf, buf.size)
+            val cls = Native.toString(buf)
+            if (cls == "Progman" || cls == "WorkerW") {
+                // El escritorio de Windows tiene el foco: nuestro escritorio va delante de él (no hay nada más a la vista).
+                u.SetWindowPos(me, WinDef.HWND(Pointer.createConstant(0)), 0, 0, 0, 0,
+                    WinUser.SWP_NOMOVE or WinUser.SWP_NOSIZE or WinUser.SWP_NOACTIVATE or WinUser.SWP_SHOWWINDOW)
+            }
+        } catch (e: Throwable) {
+            Log.w("escritorio guardia: ${e.message}")
+        }
+    }
+
+    /**
+     * Muestra u oculta los íconos del escritorio de Windows al momento (lo mismo que "Ver > Mostrar íconos del escritorio").
+     */
+    fun windowsIcons(show: Boolean) {
+        if (!Win.isWindows) return
+        try {
+            val u = User32.INSTANCE
+            var defView: WinDef.HWND? = null
+            u.FindWindow("Progman", null)?.let { defView = u.FindWindowEx(it, null, "SHELLDLL_DefView", null) }
+            if (defView == null) u.EnumWindows({ hwnd, _ ->
+                val dv = u.FindWindowEx(hwnd, null, "SHELLDLL_DefView", null)
+                if (dv != null) { defView = dv; false } else true
+            }, null)
+            val dv = defView ?: return
+            val list = u.FindWindowEx(dv, null, "SysListView32", null) ?: return
+            if (u.IsWindowVisible(list) != show) u.PostMessage(dv, 0x0111 /* WM_COMMAND */, WinDef.WPARAM(0x7402), WinDef.LPARAM(0))
+            // Y queda guardado para el próximo inicio de sesión.
+            Win.run("reg", "add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "/v", "HideIcons",
+                "/t", "REG_DWORD", "/d", if (show) "0" else "1", "/f", timeoutSec = 10)
+            Config.hideDesktop = !show
+        } catch (e: Throwable) {
+            Log.w("íconos de Windows: ${e.message}")
+        }
     }
 
     private fun tick() {
@@ -140,22 +221,46 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
                     CreceWindow.open()
                 },
             )
+            val seen = mutableSetOf("vida saludable", "crece tv")
+            fun color(n: String) = Theme.TILE_COLORS[Math.floorMod(n.hashCode(), Theme.TILE_COLORS.size)]
             for (s in shortcuts) {
-                if (s.isYoutube) continue // YouTube se reemplaza por Crece TV
-                list += Item(s.name, { s.icon }, null, Theme.TILE_COLORS[Math.floorMod(s.name.hashCode(), Theme.TILE_COLORS.size)],
-                    { Apps.blocked(s) }) { Apps.open(s) }
+                if (s.isYoutube || !seen.add(s.name.lowercase())) continue // YouTube se reemplaza por Crece TV
+                list += Item(s.name, { s.icon }, null, color(s.name), { Apps.blocked(s) }) { Apps.open(s) }
+            }
+            // Todos los demás programas instalados (menú Inicio), cada uno con su ícono real.
+            val all = try { Apps.list.ifEmpty { Apps.load() } } catch (e: Exception) { Log.w("programas: ${e.message}"); emptyList() }
+            for (a in all) {
+                val low = a.name.lowercase()
+                if (low.contains("youtube") || low.startsWith("vida saludable") || !seen.add(low)) continue
+                list += Item(a.name, { a.icon }, null, color(a.name), { Apps.blocked(a) }) { Apps.open(a) }
             }
             list += Item("Todos los programas", { null }, null, Theme.BLUE, { false }) { AllPrograms.open() }
+            list.forEach { runCatching { it.icon() } } // carga los íconos aquí y no al dibujar
             SwingUtilities.invokeLater { items = list; layoutIcons() }
         }.start()
     }
 
     /** Íconos en columnas de arriba hacia abajo, como el escritorio de Windows. */
+    /** Tamaño del ícono actual: se achica si hay muchos programas, para que quepan todos. */
+    private var iconSize = 52
+
     private fun layoutIcons() {
         iconsArea.removeAll()
-        val cellW = 96; val cellH = 112
+        // (ancho, alto, ícono): del más grande al más pequeño; se usa el primero en el que caben todos.
+        val sizes = listOf(Triple(96, 112, 52), Triple(86, 100, 44), Triple(78, 90, 38), Triple(70, 80, 32), Triple(64, 72, 28))
+        var pick = sizes.last()
+        for (sz in sizes) {
+            val rows = maxOf(1, (iconsArea.height - 8) / sz.second)
+            val cols = maxOf(1, iconsArea.width / sz.first)
+            if (rows * cols >= items.size) { pick = sz; break }
+        }
+        val (cellW, cellH, icon) = pick
+        iconSize = icon
         val rows = maxOf(1, (iconsArea.height - 8) / cellH)
-        items.forEachIndexed { i, item ->
+        val cols = maxOf(1, iconsArea.width / cellW)
+        // Si aun así no caben, se muestran los que quepan y "Todos los programas" queda siempre al final.
+        val shown = if (items.size <= rows * cols) items else items.take(rows * cols - 1) + items.last()
+        shown.forEachIndexed { i, item ->
             val c = DesktopIcon(item)
             c.setBounds((i / rows) * cellW, (i % rows) * cellH, cellW - 6, cellH - 6)
             iconsArea.add(c)
@@ -197,13 +302,21 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
                 g2.fillRoundRect(0, 0, width, height, 10, 10)
             }
             val locked = item.locked()
-            val s = 52
-            val x = (width - s) / 2; val y = 8
+            val s = iconSize
+            val x = (width - s) / 2; val y = 6
             if (locked) g2.composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.45f)
             val icon = item.icon()
             when {
                 item.image != null -> g2.drawImage(item.image, x, y, s, s, null)
-                icon != null -> icon.paintIcon(this, g2, x + (s - icon.iconWidth) / 2, y + (s - icon.iconHeight) / 2)
+                icon != null && icon.iconWidth > 0 -> {
+                    // El ícono real del programa, escalado al tamaño del escritorio.
+                    val img = java.awt.image.BufferedImage(icon.iconWidth, icon.iconHeight, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+                    val ig = img.createGraphics(); icon.paintIcon(this, ig, 0, 0); ig.dispose()
+                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+                    val k = minOf(s.toDouble() / icon.iconWidth, s.toDouble() / icon.iconHeight)
+                    val w = (icon.iconWidth * k).toInt(); val h = (icon.iconHeight * k).toInt()
+                    g2.drawImage(img, x + (s - w) / 2, y + (s - h) / 2, w, h, null)
+                }
                 else -> {
                     g2.color = item.color
                     g2.fillRoundRect(x, y, s, s, 14, 14)
@@ -217,12 +330,12 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
             g2.composite = AlphaComposite.SrcOver
             if (locked) { g2.font = Theme.font(18f); g2.color = Color.WHITE; g2.drawString("🔒", x + s - 14, y + s) }
             // Nombre en blanco con sombra, hasta dos líneas.
-            g2.font = Theme.font(12.5f)
+            g2.font = Theme.font(if (s >= 44) 12.5f else 11.5f)
             val fm = g2.fontMetrics
             val lines = wrap(item.name, fm, width - 6).take(2)
             lines.forEachIndexed { i, line ->
                 val tx = (width - fm.stringWidth(line)) / 2
-                val ty = y + s + 18 + i * (fm.height - 2)
+                val ty = y + s + fm.ascent + 4 + i * (fm.height - 2)
                 g2.color = Color(0, 0, 0, 170); g2.drawString(line, tx + 1, ty + 1)
                 g2.color = Color.WHITE; g2.drawString(line, tx, ty)
             }
@@ -264,8 +377,11 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
     }
 
     companion object {
-        /** El fondo de pantalla actual de Windows, si hay uno. */
+        /** El fondo elegido en Vida Saludable o, si no hay, el fondo de pantalla actual de Windows. */
         private fun wallpaperImage(): Image? {
+            Config.deskWallpaper.takeIf { it.isNotBlank() }?.let { f ->
+                try { ImageIO.read(File(f))?.let { return it } } catch (_: Exception) {}
+            }
             if (!Win.isWindows) return null
             return try {
                 val out = Win.run("reg", "query", "HKCU\\Control Panel\\Desktop", "/v", "WallPaper", timeoutSec = 10).out
