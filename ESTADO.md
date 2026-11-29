@@ -39,6 +39,11 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - **Ajustes** solo se abren desde el ícono de Vida Saludable (escritorio, bandeja o menú Inicio); tras instalar o actualizar arranca con `--fondo`.
 - **Esfera de IA** (AiOrb.kt, Ai.kt, Listen.kt): esfera animada abajo a la derecha; clic = conversación escrita, "Hablar en vivo" (o clic derecho) = escucha con el reconocimiento de voz de Windows en español, responde con voz y vuelve a escuchar hasta "adiós". Usa Claude (claude-opus-5-5, esfuerzo bajo) con el SDK oficial anthropic-java y las mismas herramientas del conector (Assistant.TOOLS). Necesita una clave de API de Anthropic (console.anthropic.com, pago por uso), guardada solo en el PC y no respaldada en Google. Sin herramientas para apagar filtros, subir límites, incógnito ni desinstalar.
 
+## Actualizaciones sin clave de GitHub (2026-11-29)
+- El repositorio es público: el celular y el computador ya **no piden token de GitHub**. `Releases.kt` (core) lee la última versión de la API sin clave y, si GitHub limita las consultas, de la redirección de github.com/<repo>/releases/latest. La descarga usa el enlace público `releases/download/<tag>/<archivo>`. Se quitaron el campo de token (Windows) y "Pegar clave de GitHub" (Android).
+- Asistente: la tarjeta para pegar la clave ya no se repite en cada mensaje.
+- Computer use no puede hacer clic en la app de Windows (corre como administrador; Windows bloquea la entrada de otros programas). Las pruebas en el PC de Mateo las hace él; se pueden ver capturas.
+
 ## Windows: reproductor dentro de la app, temas y bienvenida (2026-11-29, v0.2.97 → siguiente)
 - **Títulos rotos** ("BFPor quA9…"): el título iba en la dirección dentro de un .cmd y Windows se comía los `%C2%`. Ahora el título nunca va en la dirección: la página pregunta a la app (`/estado`).
 - **Reproductor dentro de Crece TV** (Player.kt): videos a la izquierda (2 columnas) y a la derecha el reproductor sobre un fondo de color. La ventana de Edge (modo app, perfil propio) se mete dentro de la ventana de Crece TV con SetParent; botón "Ventana emergente" (en la app y en la barra del reproductor) la saca como ventana flotante encima de todo, que se mueve y cambia de tamaño; "Volver a la app" la regresa. Al cambiar de video no se abre otra ventana (la página consulta cada 0,6 s).

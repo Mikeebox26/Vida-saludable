@@ -568,22 +568,14 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
 
         val up = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         up.add(Theme.label("Actualizaciones", 17f, Theme.GREEN_DARK, bold = true))
-        up.add(Theme.text("Versión instalada: ${Updater.current}. La app busca versiones nuevas cada 6 horas y se instala sola, sin descargar nada a mano. " +
-            "El token de GitHub solo hace falta si el repositorio vuelve a ser privado."))
-        val token = Theme.field(if (Config.githubToken.isBlank()) "" else "••••••••  (guardado)")
-        up.add(Theme.label("Token de GitHub (opcional)", 13f, Theme.MUTED)); up.add(token); up.add(Theme.gap(6))
+        up.add(Theme.text("Versión instalada: ${Updater.current}. La app busca versiones nuevas cada 6 horas y se instala sola, " +
+            "sin descargar nada a mano ni pedir claves."))
         up.add(javax.swing.JCheckBox("Actualizar sola", Config.autoUpdate).apply {
             isOpaque = false; foreground = Theme.TEXT; font = Theme.font(13f); alignmentX = 0f
             addActionListener { Config.autoUpdate = isSelected }
         })
         up.add(Theme.gap(6))
-        up.add(row(
-            Theme.button("Guardar token", Theme.Kind.SOFT) {
-                if (!token.text.startsWith("••")) { Config.githubToken = token.text; token.text = "••••••••  (guardado)" }
-                JOptionPane.showMessageDialog(this, "Token guardado.")
-            },
-            Theme.button("Buscar actualizaciones") { Updater.checkFromButton(this) },
-        ))
+        up.add(row(Theme.button("Buscar actualizaciones") { Updater.checkFromButton(this) }))
         p.add(up)
         p.add(Theme.gap(14))
 

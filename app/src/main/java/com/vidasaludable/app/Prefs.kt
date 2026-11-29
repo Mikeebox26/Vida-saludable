@@ -46,10 +46,6 @@ class Prefs(context: Context) {
 
     fun resetKeywords() = sp.edit().remove("keywords").apply()
 
-    /** Clave de GitHub de solo lectura para descargar actualizaciones del repositorio privado. */
-    var githubToken: String?
-        get() = sp.getString("github_token", null)
-        set(v) = sp.edit().putString("github_token", v).apply()
 
     /** Hasta cuándo el guardián deja pasar el instalador (durante una actualización). */
     /** Unos minutos para elegir Vida Saludable como pantalla de inicio sin que el guardián tape Ajustes. */

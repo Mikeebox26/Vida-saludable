@@ -5,70 +5,41 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Busca la última versión en GitHub Releases (repositorio privado, con la clave de solo lectura
- * que el usuario pega en la app), la descarga e instala encima con el instalador de Android.
+ * Busca la última versión en GitHub Releases (repositorio público, sin clave), la descarga e instala
+ * encima con el instalador de Android.
  */
 object Updater {
 
-    class Release(val version: Int, val name: String, val assetApiUrl: String)
+    class Release(val version: Int, val name: String, val url: String)
 
     sealed class Result {
         class Available(val release: Release) : Result()
         object UpToDate : Result()
-        object NeedsToken : Result()
         class Error(val message: String) : Result()
     }
 
     /** Llamar fuera del hilo principal. */
-    fun check(context: Context): Result {
-        val token = Prefs(context).githubToken
-        if (token.isNullOrBlank()) return Result.NeedsToken
-        return try {
-            val conn = open("https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest", token)
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            when (conn.responseCode) {
-                401, 403, 404 -> return Result.NeedsToken
-                200 -> {}
-                else -> return Result.Error("GitHub respondió ${conn.responseCode}")
-            }
-            val json = JSONObject(conn.inputStream.bufferedReader().readText())
-            val tag = json.getString("tag_name")
-            val version = tag.substringAfterLast('.').toIntOrNull() ?: 0
-            val assets = json.getJSONArray("assets")
-            var apiUrl: String? = null
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                if (a.getString("name").endsWith(".apk")) apiUrl = a.getString("url")
-            }
-            if (apiUrl == null) return Result.Error("La versión $tag no tiene APK")
-            if (version > BuildConfig.VERSION_CODE) Result.Available(Release(version, tag, apiUrl))
-            else Result.UpToDate
-        } catch (e: Exception) {
-            Result.Error("Sin conexión con GitHub (${e.javaClass.simpleName})")
-        }
+    fun check(context: Context): Result = try {
+        val tag = Releases.latestTag(BuildConfig.UPDATE_REPO, "VidaSaludable-Android")
+        val version = Releases.numbers(tag).lastOrNull() ?: 0
+        if (version > BuildConfig.VERSION_CODE)
+            Result.Available(Release(version, tag, Releases.downloadUrl(BuildConfig.UPDATE_REPO, tag, "app-debug.apk")))
+        else Result.UpToDate
+    } catch (e: Exception) {
+        Result.Error("Sin conexión con GitHub (${e.message ?: e.javaClass.simpleName})")
     }
 
     /** Descarga el APK dentro de una sesión del instalador y pide la confirmación. Fuera del hilo principal. */
     fun downloadAndInstall(context: Context, release: Release) {
-        val token = Prefs(context).githubToken ?: error("Falta la clave")
-        // La API responde con una redirección a un enlace temporal; ese enlace no lleva la clave.
-        val first = open(release.assetApiUrl, token)
-        first.setRequestProperty("Accept", "application/octet-stream")
-        first.instanceFollowRedirects = false
-        val conn = when (first.responseCode) {
-            200 -> first
-            301, 302, 303, 307, 308 -> {
-                val location = first.getHeaderField("Location")
-                (URL(location).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 15000; readTimeout = 60000
-                }
-            }
-            else -> error("No se pudo descargar (${first.responseCode})")
+        // github.com redirige a su servidor de descargas (https → https, se sigue solo).
+        val conn = (URL(release.url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000; readTimeout = 60000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "VidaSaludable-Android")
         }
         if (conn.responseCode != 200) error("No se pudo descargar (${conn.responseCode})")
 
@@ -94,15 +65,6 @@ object Updater {
             session.commit(pi.intentSender)
         }
     }
-
-    private fun open(url: String, token: String) =
-        (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15000
-            readTimeout = 60000
-            setRequestProperty("Authorization", "Bearer ${token.trim()}")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("User-Agent", "VidaSaludable-Android")
-        }
 }
 
 /** Recibe el resultado del instalador: si pide confirmación, abre la pantalla de Android. */

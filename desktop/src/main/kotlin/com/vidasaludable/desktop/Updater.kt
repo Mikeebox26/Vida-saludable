@@ -7,8 +7,7 @@ import java.util.Properties
 
 /**
  * Actualización sola: revisa las Releases de GitHub, baja el instalador nuevo de Windows y lo instala en
- * silencio (la app se cierra y vuelve a abrirse sola). Con el repositorio público no hace falta nada;
- * si vuelve a ser privado, se puede pegar un token de GitHub de solo lectura.
+ * silencio (la app se cierra y vuelve a abrirse sola). El repositorio es público: no hace falta clave ni token.
  */
 object Updater {
 
@@ -32,32 +31,20 @@ object Updater {
         }, "actualizar").apply { isDaemon = true; start() }
     }
 
-    private fun number(v: String) = v.trimStart('v').split('.').map { it.toIntOrNull() ?: 0 }
-
-    private fun newer(a: String, b: String): Boolean {
-        val x = number(a); val y = number(b)
-        for (i in 0 until maxOf(x.size, y.size)) {
-            val d = (x.getOrElse(i) { 0 }) - (y.getOrElse(i) { 0 })
-            if (d != 0) return d > 0
-        }
-        return false
-    }
-
-    /** Busca una versión nueva. Con [install] la baja e instala. Devuelve un mensaje para el usuario. */
+    /** Busca una versión nueva (sin clave: el repositorio es público). Con [install] la baja e instala. */
     @Synchronized fun check(install: Boolean): String {
         status = "Buscando actualización…"
-        val json = http("https://api.github.com/repos/$REPO/releases/latest", "application/vnd.github+json").readText()
-        val tag = Google.json(json, "tag_name") ?: error("No se pudo leer la última versión.")
-        if (!newer(tag, current)) return "Ya tienes la última versión ($current).".also { status = it }
-        val asset = Regex("\"url\"\\s*:\\s*\"([^\"]*/releases/assets/\\d+)\"[^{}]*?\"name\"\\s*:\\s*\"(VidaSaludable-Windows-[^\"]+\\.exe)\"")
-            .find(json) ?: error("La versión $tag no trae instalador de Windows.")
-        if (!install) return "Hay una versión nueva: ${tag.trimStart('v')}.".also { status = it }
-        status = "Bajando la versión ${tag.trimStart('v')}…"
-        val file = File(Config.dir, asset.groupValues[2])
-        http(asset.groupValues[1], "application/octet-stream").use { input -> file.outputStream().use { input.copyTo(it) } }
+        val tag = com.vidasaludable.app.Releases.latestTag(REPO)
+        val ver = tag.trimStart('v')
+        if (!com.vidasaludable.app.Releases.isNewer(tag, current)) return "Ya tienes la última versión ($current).".also { status = it }
+        if (!install) return "Hay una versión nueva: $ver.".also { status = it }
+        status = "Bajando la versión $ver…"
+        val name = "VidaSaludable-Windows-$ver.exe"
+        val file = File(Config.dir, name)
+        download(com.vidasaludable.app.Releases.downloadUrl(REPO, tag, name), file)
         if (file.length() < 5_000_000) { file.delete(); error("La descarga salió incompleta.") }
         Log.w("Instalando ${file.name}")
-        status = "Instalando ${tag.trimStart('v')}… la app se cerrará y volverá a abrirse sola."
+        status = "Instalando $ver… la app se cerrará y volverá a abrirse sola."
         Config.saveUsage()
         ProcessBuilder(file.absolutePath, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-").start()
         return status
@@ -87,29 +74,21 @@ object Updater {
         }.apply { isDaemon = true; start() }
     }
 
-    /** GET a GitHub con el token (sin reenviarlo al servidor de descargas al que GitHub redirige). */
-    private fun http(url: String, accept: String): java.io.InputStream {
+    /** Descarga pública de GitHub (sigue la redirección a su servidor de archivos). */
+    private fun download(url: String, file: File) {
         var target = url
-        var withToken = true
-        repeat(5) {
+        repeat(6) {
             val c = URI(target).toURL().openConnection() as HttpURLConnection
             c.instanceFollowRedirects = false
             c.connectTimeout = 15000; c.readTimeout = 60000
-            c.setRequestProperty("Accept", accept)
             c.setRequestProperty("User-Agent", "VidaSaludable")
-            if (withToken && Config.githubToken.isNotBlank()) c.setRequestProperty("Authorization", "Bearer ${Config.githubToken}")
             when (val code = c.responseCode) {
-                in 200..299 -> return c.inputStream
-                301, 302, 303, 307, 308 -> { target = c.getHeaderField("Location"); withToken = false }
-                401, 403, 404 -> error(
-                    if (Config.githubToken.isBlank()) "No se pudo leer GitHub: si el repositorio es privado, pega un token de solo lectura."
-                    else "GitHub no aceptó el token ($code). Revisa que tenga permiso de lectura de Contents."
-                )
-                else -> error("GitHub respondió $code")
+                in 200..299 -> { c.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }; return }
+                301, 302, 303, 307, 308 -> target = c.getHeaderField("Location")
+                else -> error("GitHub respondió $code al descargar")
             }
         }
         error("Demasiadas redirecciones.")
     }
 
-    private fun java.io.InputStream.readText() = use { String(it.readAllBytes(), Charsets.UTF_8) }
 }
