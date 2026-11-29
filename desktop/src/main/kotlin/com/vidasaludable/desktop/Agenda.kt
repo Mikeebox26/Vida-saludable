@@ -8,6 +8,9 @@ object Agenda {
 
     @Volatile var upcoming: List<Ics.Event> = emptyList()
         private set
+    /** Eventos de este mes y el siguiente, para el calendario de la pantalla de inicio. */
+    @Volatile var calendar: List<Ics.Event> = emptyList()
+        private set
     @Volatile var lastError: String? = null
         private set
 
@@ -28,7 +31,7 @@ object Agenda {
 
     private fun tick() {
         val url = Config.icsUrl
-        if (url.isBlank()) { upcoming = emptyList(); return }
+        if (url.isBlank()) { upcoming = emptyList(); calendar = emptyList(); return }
         val now = System.currentTimeMillis()
         if (text == null || now - lastDownload > 10 * 60_000) {
             lastDownload = now
@@ -43,6 +46,8 @@ object Agenda {
         val nowI = Instant.now()
         val events = Ics.events(t, nowI.minus(1, ChronoUnit.DAYS), nowI.plus(7, ChronoUnit.DAYS))
         upcoming = events.filter { it.end > nowI }.take(30)
+        val monthStart = java.time.LocalDate.now().withDayOfMonth(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant()
+        calendar = Ics.events(t, monthStart.minus(7, ChronoUnit.DAYS), monthStart.plus(70, ChronoUnit.DAYS))
         // Abre la alarma si el evento empezó hace menos de 10 minutos y aún no se avisó.
         for (e in events) {
             val since = ChronoUnit.SECONDS.between(e.begin, nowI)

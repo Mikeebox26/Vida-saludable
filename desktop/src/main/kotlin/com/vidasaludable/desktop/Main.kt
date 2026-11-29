@@ -17,6 +17,7 @@ private const val PORT = 47623
 
 fun main(args: Array<String>) {
     try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) } catch (_: Exception) {}
+    Theme.install()
     val background = "--fondo" in args
 
     if ("--desinstalar" in args) uninstall()
@@ -53,6 +54,14 @@ fun main(args: Array<String>) {
     }, "proteccion").apply { isDaemon = true; start() }
     Watcher.start()
     Agenda.start()
+    Updater.start()
+    // Con la sesión de Google iniciada, los ajustes se guardan solos cada hora.
+    Thread({
+        while (true) {
+            Thread.sleep(60 * 60_000)
+            if (Google.signedIn) try { Google.backup() } catch (e: Exception) { Log.w("respaldo: ${e.message}") }
+        }
+    }, "respaldo").apply { isDaemon = true; start() }
     Runtime.getRuntime().addShutdownHook(Thread { Config.saveUsage() })
 
     SwingUtilities.invokeLater {
@@ -60,8 +69,10 @@ fun main(args: Array<String>) {
         if (!Config.hasPin) {
             w.isVisible = true
             while (!Config.hasPin) Pin.create(w)
+        } else if (background && Config.launcherOnStart && ManagementUptime.justBooted()) {
+            w.showHome()
         } else if (!background) {
-            w.isVisible = true
+            w.showWindow()
         }
         Tray.install { w.showWindow() }
         Thread({
@@ -85,4 +96,19 @@ private fun uninstall(): Nothing {
     }.forEach { it.destroyForcibly() }
     Protection.remove()
     exitProcess(0)
+}
+
+/** ¿Se acaba de encender o iniciar sesión? (para no abrir la pantalla de inicio cada vez que Windows reabre la app). */
+private object ManagementUptime {
+    fun justBooted(): Boolean {
+        if (!Win.isWindows) return true
+        // Minutos desde que el usuario inició sesión (proceso explorer más antiguo).
+        val start = ProcessHandle.allProcesses()
+            .filter { p -> p.info().command().map { it.lowercase().endsWith("\\explorer.exe") }.orElse(false) }
+            .map { it.info().startInstant().orElse(null) }
+            .filter { it != null }
+            .min(Comparator.naturalOrder())
+            .orElse(null) ?: return true
+        return java.time.Duration.between(start, java.time.Instant.now()).toMinutes() < 5
+    }
 }

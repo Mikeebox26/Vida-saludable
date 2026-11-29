@@ -48,6 +48,10 @@ jobs:
     env:
       SOLO_COMPUTADOR: "1"
       VS_VERSION: 0.2.${{ github.run_number }}
+      # Opcionales: si existen en Settings > Secrets, el instalador trae "Iniciar sesión con Google" listo.
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

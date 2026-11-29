@@ -116,4 +116,77 @@ object Config {
     var topicIndex: Int
         get() = get("tema_turno")?.toIntOrNull() ?: 0
         set(v) = set("tema_turno", v.toString())
+
+    // ---------- Pantalla de inicio ----------
+    /** Abrir la pantalla de inicio al encender el computador. */
+    var launcherOnStart: Boolean
+        get() = get("inicio_al_encender") != "no"
+        set(v) = set("inicio_al_encender", if (v) "si" else "no")
+
+    var hideDesktop: Boolean
+        get() = get("ocultar_escritorio") == "si"
+        set(v) = set("ocultar_escritorio", if (v) "si" else "no")
+
+    // ---------- Cuenta de Google ----------
+    var googleEmail: String
+        get() = get("google_correo") ?: ""
+        set(v) = set("google_correo", v.ifEmpty { null })
+
+    var googleRefreshToken: String
+        get() = get("google_token") ?: ""
+        set(v) = set("google_token", v.ifEmpty { null })
+
+    /** ID de cliente propio (si no vino puesto en el instalador). */
+    var googleClientId: String
+        get() = get("google_cliente") ?: ""
+        set(v) = set("google_cliente", v.trim().ifEmpty { null })
+
+    var googleClientSecret: String
+        get() = get("google_secreto") ?: ""
+        set(v) = set("google_secreto", v.trim().ifEmpty { null })
+
+    /** Clave propia de la API de YouTube (opcional). */
+    var youtubeKey: String
+        get() = get("youtube_clave") ?: ""
+        set(v) = set("youtube_clave", v.trim().ifEmpty { null })
+
+    /** Canales favoritos de YouTube sano. */
+    var favChannels: Set<String>
+        get() = (get("canales") ?: "").split('|').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        set(v) = set("canales", v.joinToString("|"))
+
+    /** Si se abre youtube.com en el navegador, se va a YouTube sano dentro de la app. */
+    var redirectYoutube: Boolean
+        get() = get("youtube_desvio") != "no"
+        set(v) = set("youtube_desvio", if (v) "si" else "no")
+
+    /** Token de GitHub de solo lectura para bajar actualizaciones (el repositorio es privado). */
+    var githubToken: String
+        get() = get("github_token") ?: ""
+        set(v) = set("github_token", v.trim().ifEmpty { null })
+
+    var autoUpdate: Boolean
+        get() = get("auto_actualizar") != "no"
+        set(v) = set("auto_actualizar", if (v) "si" else "no")
+
+    var lastBackup: String
+        get() = get("respaldo") ?: ""
+        set(v) = set("respaldo", v)
+
+    /** Ajustes que se guardan en la cuenta de Google (no el uso del día ni las claves). */
+    private val BACKUP_KEYS = listOf("pin", "palabras", "limites", "agenda_ics", "temas", "inicio_al_encender", "ocultar_escritorio", "canales", "youtube_desvio")
+
+    @Synchronized fun exportBackup(): String {
+        val out = Properties()
+        for (k in BACKUP_KEYS) p.getProperty(k)?.let { out.setProperty(k, it) }
+        val w = java.io.StringWriter()
+        out.store(w, "Ajustes de Vida Saludable")
+        return w.toString()
+    }
+
+    @Synchronized fun importBackup(text: String) {
+        val inp = Properties().apply { load(java.io.StringReader(text)) }
+        for (k in BACKUP_KEYS) inp.getProperty(k)?.let { p.setProperty(k, it) }
+        save()
+    }
 }

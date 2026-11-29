@@ -12,6 +12,15 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Hace: DNS propio en 127.0.0.1:53 con DnsFilter (respaldo CleanBrowsing en el adaptador), políticas HKLM de Chrome/Brave/Edge/Firefox (sin incógnito/invitado/Tor, SafeSearch, YouTube estricto, sin DoH), cierra pestaña (Ctrl+W) si el título es sexual, uso por programa y límite diario (subir/quitar con PIN), modo investigación hasta medianoche (cierra programas que no son navegador/estudio/llamadas; WhatsApp bloqueado), pantalla gris con frase, agenda por enlace iCal secreto de Google Calendar con alarma a pantalla completa y voz de Windows, "Lo que sí quiero ver", PIN. Tarea programada (al iniciar sesión y cada minuto, con privilegios altos). Desinstalar pide PIN. Ajustes en C:\ProgramData\VidaSaludable.
 - Límites honestos: un administrador puede matar la app desde el Administrador de tareas (vuelve en 1 minuto; el DNS familiar y las políticas siguen puestas). No hay cuarentena de fotos de WhatsApp en PC, ni rutinas, ni compromiso de 30 días todavía. Sin firma de código: SmartScreen avisa la primera vez.
 
+## Windows: interfaz y funciones nuevas (2026-11-29, pedido de Mateo)
+- Interfaz con color (Theme.kt): menú lateral verde, tarjetas, botones de color.
+- Pantalla de inicio (HomePanel, Apps.kt): navegadores arriba y solo programas del menú Inicio (Get-StartApps), sin archivos (txt, pdf, enlaces web, desinstaladores, ayudas). En modo investigación salen grises con candado. Se abre a pantalla completa al iniciar sesión (opción) y puede ocultar los archivos del escritorio de Windows (HideIcons).
+- Calendario a la derecha (CalendarWidget): días con asuntos marcados; al pasar el cursor sale una ventanita con asuntos y hora. Las alarmas siguen igual (AlarmWindow).
+- Sitios bloqueados también como política URLBlocklist en Chrome/Brave/Edge y WebsiteFilter en Firefox (se importan con un .reg). Incógnito inhabilitado (gris).
+- Google (Google.kt): inicio de sesión OAuth de escritorio (PKCE, 127.0.0.1) con openid/email, drive.appdata y youtube.readonly. Ajustes en la carpeta privada appDataFolder, se guardan cada hora. Necesita un ID de cliente del dueño: secretos GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET en GitHub o pegarlo en Cuenta y PIN.
+- YouTube sano (YouTube.kt, YouTubePanel): búsqueda con la API oficial (safeSearch estricto, 4-20 min o más de 20, filtro ExplicitText), temas y canales favoritos guardados en la cuenta; los videos se abren en Edge modo app (embed). Abrir youtube.com en el navegador cierra la pestaña y abre YouTube sano.
+- Actualización sola (Updater.kt): cada 6 h revisa la última Release, baja VidaSaludable-Windows-*.exe y lo instala en silencio. Mateo eligió hacer público el repositorio (token opcional si vuelve a ser privado).
+
 ## Qué hace hoy
 - Inicio con tarjetas: Filtros, Uso del tiempo, Agenda con alarma.
 - Filtro DNS (VpnService solo DNS, upstream CleanBrowsing Family, SafeSearch/YouTube restringido; bloquea adultos, citas, préstamos, DoH). Solo se apaga con PIN.

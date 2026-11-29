@@ -1,148 +1,244 @@
 package com.vidasaludable.desktop
 
-import com.vidasaludable.app.HealthyVideos
 import com.vidasaludable.app.Shared
 import java.awt.BorderLayout
-import java.awt.Desktop
+import java.awt.CardLayout
+import java.awt.Color
+import java.awt.Component
+import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.FlowLayout
-import java.awt.Font
-import java.awt.GridLayout
-import java.net.URI
-import java.net.URLEncoder
+import java.awt.Graphics
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.swing.BorderFactory
 import javax.swing.BoxLayout
-import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JFrame
 import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JScrollPane
-import javax.swing.JTabbedPane
 import javax.swing.JTable
 import javax.swing.JTextArea
 import javax.swing.JTextField
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import javax.swing.WindowConstants
+import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.DefaultTableModel
 
-/** Ventana principal: Protección, Uso del tiempo, Agenda, Lo que sí quiero ver y PIN. */
+/** Ventana principal con menú lateral: Inicio, Protección, Uso del tiempo, Agenda, Lo que sí quiero ver y Cuenta. */
 class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
 
+    private val cards = CardLayout()
+    private val content = JPanel(cards).apply { background = Theme.BG }
+    private val navItems = mutableListOf<NavItem>()
+
     private val statusLabel = JLabel()
-    private val researchLabel = JLabel()
+    private val researchLabel = Theme.label("", 15f, Theme.TEXT, bold = true)
     private val usageModel = object : DefaultTableModel(arrayOf("Programa", "Hoy", "Límite diario"), 0) {
         override fun isCellEditable(row: Int, column: Int) = false
     }
     private val usageTable = JTable(usageModel)
-    private val agendaText = JTextArea(12, 50).apply { isEditable = false; lineWrap = true; wrapStyleWord = true }
+    private val agendaText = JTextArea(12, 50).apply {
+        isEditable = false; lineWrap = true; wrapStyleWord = true; font = Theme.font(14f); foreground = Theme.TEXT
+        border = BorderFactory.createEmptyBorder(8, 8, 8, 8)
+    }
+    private val accountLabel = Theme.label("", 15f, Theme.TEXT, bold = true)
+    private val backupLabel = Theme.label("", 13f, Theme.MUTED)
+    private val home = HomePanel()
 
     init {
         iconImage = Tray.icon
         defaultCloseOperation = WindowConstants.HIDE_ON_CLOSE // cerrar la ventana no apaga la protección
-        minimumSize = Dimension(760, 560)
-        val tabs = JTabbedPane()
-        tabs.addTab("Protección", protectionTab())
-        tabs.addTab("Uso del tiempo", usageTab())
-        tabs.addTab("Agenda", agendaTab())
-        tabs.addTab("Lo que sí quiero ver", healthyTab())
-        tabs.addTab("PIN", pinTab())
-        contentPane = tabs
+        minimumSize = Dimension(1060, 720)
+        contentPane.background = Theme.BG
+
+        val side = JPanel().apply {
+            background = Theme.GREEN_DARK
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            border = BorderFactory.createEmptyBorder(22, 12, 22, 12)
+            preferredSize = Dimension(230, 0)
+        }
+        side.add(JLabel("🌿 Vida Saludable").apply {
+            font = Theme.font(20f, bold = true); foreground = Color.WHITE; alignmentX = 0f
+            border = BorderFactory.createEmptyBorder(0, 10, 24, 0)
+        })
+        fun section(key: String, icon: String, title: String, panel: JComponent) {
+            content.add(panel, key)
+            val item = NavItem(icon, title) { select(key) }
+            item.key = key
+            navItems += item
+            side.add(item)
+            side.add(Theme.gap(4))
+        }
+        section("inicio", "🏠", "Inicio", home)
+        section("proteccion", "🛡", "Protección", protectionTab())
+        section("uso", "⏱", "Uso del tiempo", usageTab())
+        section("agenda", "📅", "Agenda", agendaTab())
+        section("videos", "▶", "YouTube sano", YouTubePanel())
+        section("cuenta", "👤", "Cuenta y PIN", accountTab())
+        side.add(javax.swing.Box.createVerticalGlue())
+        side.add(JLabel("Protección siempre encendida").apply {
+            font = Theme.font(12f); foreground = Color(0x9F, 0xD9, 0xBE); alignmentX = 0f
+            border = BorderFactory.createEmptyBorder(0, 10, 0, 0)
+        })
+
+        contentPane.layout = BorderLayout()
+        contentPane.add(side, BorderLayout.WEST)
+        contentPane.add(content, BorderLayout.CENTER)
+        select("inicio")
+        // Si abre youtube.com en el navegador, se viene a YouTube sano.
+        Watcher.onYoutubeHome = { SwingUtilities.invokeLater { select("videos"); showWindow() } }
         pack()
+        setSize(1180, 780)
         setLocationRelativeTo(null)
         Timer(5000) { if (isVisible) refresh() }.start()
         refresh()
     }
 
-    fun showWindow() {
+    fun showWindow(maximized: Boolean = false) {
         isVisible = true
-        extendedState = NORMAL
+        extendedState = if (maximized) MAXIMIZED_BOTH else NORMAL
         toFront()
         refresh()
     }
 
+    /** Al encender el computador: la pantalla de inicio a pantalla completa. */
+    fun showHome() {
+        select("inicio")
+        showWindow(maximized = true)
+    }
+
+    private fun select(key: String) {
+        cards.show(content, key)
+        navItems.forEach { it.selected = it.key == key; it.repaint() }
+    }
+
+    /** Opción del menú lateral. */
+    private class NavItem(icon: String, title: String, onClick: () -> Unit) : JPanel(BorderLayout()) {
+        var key = ""
+        var selected = false
+        private var hover = false
+        init {
+            isOpaque = false
+            alignmentX = 0f
+            maximumSize = Dimension(Int.MAX_VALUE, 44)
+            preferredSize = Dimension(200, 44)
+            border = BorderFactory.createEmptyBorder(0, 12, 0, 8)
+            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            add(JLabel("$icon   $title").apply { font = Theme.font(15f, bold = true); foreground = Color.WHITE }, BorderLayout.CENTER)
+            addMouseListener(object : MouseAdapter() {
+                override fun mouseEntered(e: MouseEvent) { hover = true; repaint() }
+                override fun mouseExited(e: MouseEvent) { hover = false; repaint() }
+                override fun mouseClicked(e: MouseEvent) = onClick()
+            })
+        }
+        override fun paintComponent(g: Graphics) {
+            val g2 = g.create() as java.awt.Graphics2D
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+            if (selected || hover) {
+                g2.color = if (selected) Theme.GREEN else Color(0x22, 0x5E, 0x4B)
+                g2.fillRoundRect(0, 0, width, height, 14, 14)
+            }
+            if (selected) { g2.color = Theme.MINT; g2.fillRoundRect(0, 8, 5, height - 16, 4, 4) }
+            g2.dispose()
+            super.paintComponent(g)
+        }
+    }
+
     private fun refresh() {
         researchLabel.text = if (Config.researchMode)
-            "<html><b>Modo investigación activo hasta la medianoche</b>" +
-                (if (Config.researchTrigger.isNotBlank()) " (por ${esc(Config.researchTrigger)})" else "") + "</html>"
+            "🔒 Modo investigación activo hasta la medianoche" +
+                (if (Config.researchTrigger.isNotBlank()) " (por ${Config.researchTrigger})" else "")
         else "Modo investigación: apagado"
-        val usage = Config.usageToday().entries.sortedByDescending { it.value }
+        researchLabel.foreground = if (Config.researchMode) Theme.AMBER.darker() else Theme.MUTED
+        val usage = Config.usageToday()
         val limits = Config.limits
+        val selected = usageTable.selectedRow.takeIf { it >= 0 }?.let { usageModel.getValueAt(it, 0) }
         usageModel.rowCount = 0
-        val names = (usage.map { it.key } + limits.keys).distinct()
+        val names = (usage.entries.sortedByDescending { it.value }.map { it.key } + limits.keys).distinct()
         for (n in names) {
-            val sec = Config.usageToday()[n] ?: 0L
-            usageModel.addRow(arrayOf(n.removeSuffix(".exe"), format(sec), limits[n]?.let { "$it min" } ?: "sin límite"))
+            usageModel.addRow(arrayOf(n.removeSuffix(".exe"), format(usage[n] ?: 0L), limits[n]?.let { "$it min" } ?: "sin límite"))
         }
+        if (selected != null) (0 until usageModel.rowCount).firstOrNull { usageModel.getValueAt(it, 0) == selected }
+            ?.let { usageTable.setRowSelectionInterval(it, it) }
         val z = ZoneId.systemDefault()
         val fmt = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, h:mm a", Locale.forLanguageTag("es"))
         agendaText.text = when {
             Config.icsUrl.isBlank() -> "Todavía no conectaste tu calendario. Mira los pasos arriba."
             Agenda.lastError != null -> Agenda.lastError
             Agenda.upcoming.isEmpty() -> "No hay eventos con hora en los próximos 7 días (o se está leyendo el calendario)."
-            else -> Agenda.upcoming.joinToString("\n") { "• ${fmt.format(it.begin.atZone(z))}  —  ${it.title}" }
+            else -> Agenda.upcoming.joinToString("\n") { "•  ${fmt.format(it.begin.atZone(z))}  —  ${it.title}" }
         }
+        accountLabel.text = when {
+            Google.signedIn -> "✅ Sesión iniciada: ${Config.googleEmail}"
+            Google.configured -> "Sin iniciar sesión"
+            else -> "Falta el ID de cliente de Google (ver abajo)"
+        }
+        backupLabel.text = if (Config.lastBackup.isNotBlank()) "Último guardado en tu cuenta: ${Config.lastBackup}" else ""
     }
 
     // ---------- Protección ----------
 
     private fun protectionTab(): JComponent {
-        val p = column()
-        p.add(title("Protección del computador"))
-        p.add(text(
-            "Igual que en el celular: filtro de adultos en todos los navegadores, SafeSearch y YouTube restringido, " +
-                "incógnito imposible, títulos y búsquedas sexuales se cierran, y al agotar un límite el computador queda " +
-                "en modo investigación hasta la medianoche."
-        ))
-        p.add(statusLabel)
-        p.add(researchLabel)
-        val buttons = JPanel(FlowLayout(FlowLayout.LEFT))
-        buttons.add(JButton("Reiniciar protección").apply {
-            addActionListener {
+        val p = page("Protección del computador",
+            "Igual que en el celular: filtro de adultos en todos los navegadores, los sitios prohibidos bloqueados dentro de " +
+                "Chrome, Edge, Brave y Firefox, SafeSearch y YouTube restringido, incógnito inhabilitado (la opción sale gris), " +
+                "títulos y búsquedas sexuales se cierran, y al agotar un límite el computador queda en modo investigación hasta la medianoche.")
+        val state = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        state.add(Theme.label("Estado", 17f, Theme.GREEN_DARK, bold = true))
+        state.add(Theme.gap(6))
+        state.add(statusLabel.apply { font = Theme.font(15f); foreground = Theme.TEXT; alignmentX = 0f })
+        state.add(Theme.gap(10))
+        state.add(researchLabel)
+        state.add(Theme.gap(12))
+        state.add(row(
+            Theme.button("Reiniciar protección") {
                 Config.protectionOn = true
                 background("Aplicando la protección…") { Protection.apply(DnsServer.running) }
-            }
-        })
-        buttons.add(JButton("Revisar estado").apply { addActionListener { checkStatus() } })
-        buttons.add(JButton("Modo investigación ahora").apply {
-            addActionListener {
-                val ok = JOptionPane.showConfirmDialog(this@MainWindow,
+            },
+            Theme.button("Revisar estado", Theme.Kind.SOFT) { checkStatus() },
+            Theme.button("Modo investigación ahora", Theme.Kind.WARN) {
+                val ok = JOptionPane.showConfirmDialog(this,
                     "Hasta la medianoche solo funcionarán el navegador (sin entretenimiento), estudio y llamadas.\nNo se puede deshacer. ¿Activarlo?",
                     "Modo investigación", JOptionPane.YES_NO_OPTION)
                 if (ok == JOptionPane.YES_OPTION) { Config.startResearch("botón"); refresh() }
-            }
-        })
-        buttons.add(JButton("Apagar protección (PIN)").apply {
-            addActionListener {
-                if (Pin.ask(this@MainWindow, "PIN para apagar la protección")) {
+            },
+            Theme.button("Apagar protección (PIN)", Theme.Kind.DANGER) {
+                if (Pin.ask(this, "PIN para apagar la protección")) {
                     Config.protectionOn = false
                     background("Quitando las reglas…") { Protection.remove() }
                 }
-            }
-        })
-        p.add(buttons)
-        p.add(title("Palabras prohibidas extra"))
-        val words = JTextField(Config.keywords.joinToString(", "), 40)
-        p.add(words)
-        p.add(JButton("Guardar palabras").apply {
-            addActionListener {
-                val new = words.text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-                // Quitar palabras pide PIN; agregar no.
-                if (!new.containsAll(Config.keywords) && !Pin.ask(this@MainWindow, "PIN para quitar palabras")) return@addActionListener
-                Config.keywords = new
-                JOptionPane.showMessageDialog(this@MainWindow, "Listo.")
-            }
-        })
-        p.add(text(
-            "Si cierras la ventana, la app sigue cuidando junto al reloj. Si alguien la cierra a la fuerza, Windows la vuelve a " +
-                "abrir en un minuto y, mientras tanto, el DNS familiar y las reglas de los navegadores siguen puestos."
+            },
         ))
-        if (!localDns) p.add(text("Aviso: no se pudo abrir el filtro propio en 127.0.0.1. Se usa solo el DNS familiar de CleanBrowsing."))
+        p.add(state)
+        p.add(Theme.gap(14))
+
+        val words = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        words.add(Theme.label("Palabras prohibidas extra", 17f, Theme.GREEN_DARK, bold = true))
+        words.add(Theme.text("Además de las que la app ya reconoce (con tildes, números o letras separadas). Agregar es libre; quitar pide PIN."))
+        val field = Theme.field(Config.keywords.joinToString(", "))
+        words.add(field)
+        words.add(Theme.gap(8))
+        words.add(row(Theme.button("Guardar palabras") {
+            val new = field.text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+            if (!new.containsAll(Config.keywords) && !Pin.ask(this, "PIN para quitar palabras")) return@button
+            Config.keywords = new
+            JOptionPane.showMessageDialog(this, "Listo.")
+        }))
+        p.add(words)
+        p.add(Theme.gap(14))
+        p.add(Theme.text(
+            "Si cierras la ventana, la app sigue cuidando junto al reloj. Si alguien la cierra a la fuerza, Windows la vuelve a " +
+                "abrir en un minuto y, mientras tanto, el DNS familiar y las reglas de los navegadores siguen puestos. " +
+                "Los navegadores aplican las reglas nuevas al cerrarlos y abrirlos otra vez."
+        ))
+        if (!localDns) p.add(Theme.text("Aviso: no se pudo abrir el filtro propio en 127.0.0.1. Se usa solo el DNS familiar de CleanBrowsing.", Theme.RED))
         SwingUtilities.invokeLater { checkStatus() }
         return scroll(p)
     }
@@ -152,11 +248,11 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         Thread {
             val s = Protection.status()
             fun mark(ok: Boolean) = if (ok) "✅" else "⚠️"
-            val html = "<html>" +
+            val html = "<html><div style='line-height:150%'>" +
                 "${mark(Config.protectionOn)} Protección ${if (Config.protectionOn) "encendida" else "APAGADA"}<br>" +
                 "${mark(DnsServer.running && s.dns)} Filtro de adultos (DNS)<br>" +
-                "${mark(s.browsers)} Navegadores sin incógnito, con SafeSearch y YouTube restringido<br>" +
-                "${mark(s.task)} Se abre sola al iniciar Windows<br></html>"
+                "${mark(s.browsers)} Navegadores: incógnito inhabilitado, sitios bloqueados, SafeSearch y YouTube restringido<br>" +
+                "${mark(s.task)} Se abre sola al iniciar Windows</div></html>"
             SwingUtilities.invokeLater { statusLabel.text = html }
         }.start()
     }
@@ -169,31 +265,48 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
     // ---------- Uso del tiempo ----------
 
     private fun usageTab(): JComponent {
-        val p = JPanel(BorderLayout(8, 8))
-        p.border = BorderFactory.createEmptyBorder(12, 12, 12, 12)
-        p.add(text(
+        val p = JPanel(BorderLayout(0, 14)).apply { isOpaque = false; border = BorderFactory.createEmptyBorder(24, 28, 24, 28) }
+        val head = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        head.add(Theme.title("Uso del tiempo"))
+        head.add(Theme.text(
             "Tiempo de hoy por programa. Pon un límite diario: al agotarse, el computador entra en modo investigación hasta la " +
                 "medianoche y los programas que no son de estudio se cierran con la pantalla gris. Subir o quitar un límite pide PIN."
-        ), BorderLayout.NORTH)
-        p.add(JScrollPane(usageTable), BorderLayout.CENTER)
-        val buttons = JPanel(FlowLayout(FlowLayout.LEFT))
-        buttons.add(JButton("Poner límite al seleccionado").apply { addActionListener { setLimit(selectedExe()) } })
-        buttons.add(JButton("Límite a otro programa…").apply {
-            addActionListener {
-                val name = JOptionPane.showInputDialog(this@MainWindow, "Nombre del programa (como aparece en el Administrador de tareas), p. ej. discord, steam, whatsapp")
-                    ?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@addActionListener
-                setLimit(if (name.endsWith(".exe")) name else "$name.exe")
-            }
-        })
-        buttons.add(JButton("Quitar límite (PIN)").apply {
-            addActionListener {
-                val exe = selectedExe() ?: return@addActionListener
-                if (Config.limits.containsKey(exe) && Pin.ask(this@MainWindow, "PIN para quitar el límite")) {
-                    Config.limits = Config.limits - exe; refresh()
+        ))
+        p.add(head, BorderLayout.NORTH)
+        usageTable.apply {
+            rowHeight = 34; font = Theme.font(14f); showHorizontalLines = true; gridColor = Theme.BORDER
+            setShowVerticalLines(false)
+            tableHeader.font = Theme.font(14f, bold = true); tableHeader.background = Theme.GREEN_LIGHT; tableHeader.foreground = Theme.GREEN_DARK
+            tableHeader.preferredSize = Dimension(0, 36)
+            val r = object : DefaultTableCellRenderer() {
+                override fun getTableCellRendererComponent(t: JTable, v: Any?, sel: Boolean, f: Boolean, row: Int, col: Int): Component {
+                    val c = super.getTableCellRendererComponent(t, v, sel, f, row, col)
+                    border = BorderFactory.createEmptyBorder(0, 12, 0, 12)
+                    if (!sel) background = if (row % 2 == 0) Color.WHITE else Color(0xF7, 0xFA, 0xF8)
+                    foreground = if (col == 2 && v != "sin límite") Theme.GREEN_DARK else Theme.TEXT
+                    return c
                 }
             }
-        })
-        p.add(buttons, BorderLayout.SOUTH)
+            columnModel.columns.toList().forEach { it.cellRenderer = r }
+        }
+        val card = Theme.Card(BorderLayout()).apply {
+            add(JScrollPane(usageTable).apply { border = null; viewport.background = Color.WHITE }, BorderLayout.CENTER)
+        }
+        p.add(card, BorderLayout.CENTER)
+        p.add(row(
+            Theme.button("Poner límite al seleccionado") { setLimit(selectedExe()) },
+            Theme.button("Límite a otro programa…", Theme.Kind.SOFT) {
+                val name = JOptionPane.showInputDialog(this, "Nombre del programa (como aparece en el Administrador de tareas), p. ej. discord, steam, whatsapp")
+                    ?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return@button
+                setLimit(if (name.endsWith(".exe")) name else "$name.exe")
+            },
+            Theme.button("Quitar límite (PIN)", Theme.Kind.DANGER) {
+                val exe = selectedExe() ?: return@button
+                if (Config.limits.containsKey(exe) && Pin.ask(this, "PIN para quitar el límite")) {
+                    Config.limits = Config.limits - exe; refresh()
+                }
+            },
+        ), BorderLayout.SOUTH)
         return p
     }
 
@@ -217,111 +330,188 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
     // ---------- Agenda ----------
 
     private fun agendaTab(): JComponent {
-        val p = column()
-        p.add(title("Agenda de Google Calendar"))
-        p.add(text(
+        val p = page("Agenda de Google Calendar",
             "Cada evento con hora abre una alarma a pantalla completa con voz. El check se habilita a los " +
-                "${Shared.EVENT_WAIT_MS / 60000} minutos y la voz lo recuerda cada ${Shared.REMIND_MS / 60000} minutos.\n\n" +
-                "Para conectarlo (una sola vez): abre calendar.google.com en el computador → ⚙ Configuración → elige tu " +
-                "calendario a la izquierda → \"Integrar el calendario\" → copia la \"Dirección secreta en formato iCal\" y pégala aquí. " +
-                "Ese enlace es privado: no lo compartas."
+                "${Shared.EVENT_WAIT_MS / 60000} minutos y la voz lo recuerda cada ${Shared.REMIND_MS / 60000} minutos.")
+        val connect = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        connect.add(Theme.label("Conectar tu calendario (una sola vez)", 17f, Theme.GREEN_DARK, bold = true))
+        connect.add(Theme.text(
+            "Abre calendar.google.com en el computador → ⚙ Configuración → elige tu calendario a la izquierda → " +
+                "\"Integrar el calendario\" → copia la \"Dirección secreta en formato iCal\" y pégala aquí. Ese enlace es privado: no lo compartas."
         ))
-        val url = JTextField(Config.icsUrl, 50)
-        p.add(url)
-        val buttons = JPanel(FlowLayout(FlowLayout.LEFT))
-        buttons.add(JButton("Guardar enlace").apply {
-            addActionListener {
+        val url = Theme.field(Config.icsUrl)
+        connect.add(url)
+        connect.add(Theme.gap(8))
+        connect.add(row(
+            Theme.button("Guardar enlace") {
                 val new = url.text.trim()
-                if (Config.icsUrl.isNotBlank() && new != Config.icsUrl && !Pin.ask(this@MainWindow, "Cambiar la agenda pide PIN")) {
-                    url.text = Config.icsUrl; return@addActionListener
+                if (Config.icsUrl.isNotBlank() && new != Config.icsUrl && !Pin.ask(this, "Cambiar la agenda pide PIN")) {
+                    url.text = Config.icsUrl; return@button
                 }
                 Config.icsUrl = new
                 Agenda.refresh()
                 agendaText.text = "Leyendo el calendario…"
-            }
-        })
-        buttons.add(JButton("Probar alarma").apply {
-            addActionListener {
+            },
+            Theme.button("Abrir Google Calendar", Theme.Kind.SOFT) { Win.openUrl("https://calendar.google.com/calendar/r/settings") },
+            Theme.button("Probar alarma", Theme.Kind.BLUE) {
                 val now = java.time.Instant.now()
                 AlarmWindow.open(Ics.Event("prueba", "Prueba de la alarma", "", "Así se verá cada evento de tu agenda.", now, now.plusSeconds(1800)))
-            }
+            },
+        ))
+        p.add(connect)
+        p.add(Theme.gap(14))
+        val list = Theme.Card(BorderLayout()).apply {
+            add(Theme.label("Próximos eventos", 17f, Theme.GREEN_DARK, bold = true), BorderLayout.NORTH)
+            add(agendaText, BorderLayout.CENTER)
+            alignmentX = 0f
+        }
+        p.add(list)
+        return scroll(p)
+    }
+
+    // ---------- Cuenta y PIN ----------
+
+    private fun accountTab(): JComponent {
+        val p = page("Cuenta y PIN", "Inicia sesión con Google para guardar tus ajustes (PIN, límites, palabras, agenda y temas) en tu cuenta y recuperarlos en otro computador.")
+        val g = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        g.add(Theme.label("Cuenta de Google", 17f, Theme.GREEN_DARK, bold = true))
+        g.add(Theme.gap(6))
+        g.add(accountLabel)
+        g.add(backupLabel)
+        g.add(Theme.gap(10))
+        g.add(row(
+            Theme.button("Iniciar sesión con Google", Theme.Kind.BLUE) { googleSignIn() },
+            Theme.button("Guardar ajustes ahora") { google("Guardando en tu cuenta…") { Google.backup(); "Ajustes guardados en tu cuenta de Google." } },
+            Theme.button("Recuperar mis ajustes", Theme.Kind.SOFT) {
+                if (!Pin.ask(this, "Recuperar ajustes pide PIN")) return@button
+                google("Trayendo tus ajustes…") { if (Google.restore()) "Ajustes recuperados." else "Todavía no hay ajustes guardados en esta cuenta." }
+            },
+            Theme.button("Cerrar sesión", Theme.Kind.DANGER) {
+                if (Pin.ask(this, "Cerrar sesión pide PIN")) { Google.signOut(); refresh() }
+            },
+        ))
+        g.add(Theme.gap(8))
+        g.add(Theme.text("Los ajustes se guardan en una carpeta privada de la app en tu Google Drive: no la ves en Drive y otras apps no la pueden leer. " +
+            "Con la sesión iniciada se guardan solos cada hora."))
+        p.add(g)
+        p.add(Theme.gap(14))
+
+        val adv = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        adv.add(Theme.label("ID de cliente de Google (una sola vez, lo hace el dueño de la app)", 15f, Theme.GREEN_DARK, bold = true))
+        adv.add(Theme.text("Google pide que cada app tenga su propio ID de cliente. Si el instalador ya lo trae, no hace falta tocar esto."))
+        val id = Theme.field(Config.googleClientId)
+        val secret = Theme.field(Config.googleClientSecret)
+        adv.add(Theme.label("ID de cliente", 13f, Theme.MUTED)); adv.add(id); adv.add(Theme.gap(6))
+        adv.add(Theme.label("Secreto del cliente", 13f, Theme.MUTED)); adv.add(secret); adv.add(Theme.gap(8))
+        val ytKey = Theme.field(Config.youtubeKey)
+        adv.add(Theme.label("Clave de la API de YouTube (opcional, si no se usa la sesión de Google)", 13f, Theme.MUTED)); adv.add(ytKey); adv.add(Theme.gap(8))
+        adv.add(row(Theme.button("Guardar ID de cliente", Theme.Kind.SOFT) {
+            Config.googleClientId = id.text; Config.googleClientSecret = secret.text; Config.youtubeKey = ytKey.text; refresh()
+            JOptionPane.showMessageDialog(this, "Listo. Ahora toca \"Iniciar sesión con Google\".")
+        }))
+        p.add(adv)
+        p.add(Theme.gap(14))
+
+        val up = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        up.add(Theme.label("Actualizaciones", 17f, Theme.GREEN_DARK, bold = true))
+        up.add(Theme.text("Versión instalada: ${Updater.current}. La app busca versiones nuevas cada 6 horas y se instala sola, sin descargar nada a mano. " +
+            "El token de GitHub solo hace falta si el repositorio vuelve a ser privado."))
+        val token = Theme.field(if (Config.githubToken.isBlank()) "" else "••••••••  (guardado)")
+        up.add(Theme.label("Token de GitHub (opcional)", 13f, Theme.MUTED)); up.add(token); up.add(Theme.gap(6))
+        up.add(javax.swing.JCheckBox("Actualizar sola", Config.autoUpdate).apply {
+            isOpaque = false; foreground = Theme.TEXT; font = Theme.font(13f); alignmentX = 0f
+            addActionListener { Config.autoUpdate = isSelected }
         })
-        p.add(buttons)
-        p.add(title("Próximos eventos"))
-        p.add(JScrollPane(agendaText))
+        up.add(Theme.gap(6))
+        up.add(row(
+            Theme.button("Guardar token", Theme.Kind.SOFT) {
+                if (!token.text.startsWith("••")) { Config.githubToken = token.text; token.text = "••••••••  (guardado)" }
+                JOptionPane.showMessageDialog(this, "Token guardado.")
+            },
+            Theme.button("Buscar actualización ahora") {
+                Thread {
+                    val msg = try { Updater.check(install = true) } catch (e: Exception) { "No se pudo: ${e.message}" }
+                    SwingUtilities.invokeLater { JOptionPane.showMessageDialog(this, msg) }
+                }.start()
+            },
+        ))
+        p.add(up)
+        p.add(Theme.gap(14))
+
+        val pin = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        pin.add(Theme.label("PIN", 17f, Theme.GREEN_DARK, bold = true))
+        pin.add(Theme.text("El PIN protege apagar la protección, subir o quitar límites, cambiar la agenda y desinstalar. Mejor si lo guarda otra persona de confianza."))
+        pin.add(row(Theme.button("Cambiar PIN") {
+            if (Pin.ask(this, "PIN actual") && Pin.create(this)) JOptionPane.showMessageDialog(this, "PIN cambiado.")
+        }))
+        p.add(pin)
         return scroll(p)
     }
 
-    // ---------- Lo que sí quiero ver ----------
-
-    private fun healthyTab(): JComponent {
-        val p = column()
-        p.add(title("Lo que sí quiero ver"))
-        p.add(text("Los mismos temas y canales educativos del celular. Se abren como búsqueda en YouTube (modo restringido)."))
-        val grid = JPanel(GridLayout(0, 2, 8, 8))
-        for (topic in HealthyVideos.TOPICS) grid.add(JButton(topic).apply { addActionListener { youtube(topic) } })
-        p.add(grid)
-        p.add(title("Canales"))
-        val ch = JPanel(GridLayout(0, 1, 4, 4))
-        for ((name, what) in HealthyVideos.CHANNELS) ch.add(JButton("$name — $what").apply { addActionListener { youtube(name) } })
-        p.add(ch)
-        return scroll(p)
+    private fun googleSignIn() {
+        if (!Google.configured) {
+            JOptionPane.showMessageDialog(this, "Primero pega el ID de cliente de Google más abajo (o usa un instalador que ya lo traiga).")
+            return
+        }
+        google("Abriendo Google en tu navegador… elige tu cuenta y vuelve aquí.", needsSession = false) {
+            val email = Google.signIn()
+            // Si la cuenta ya tenía ajustes, se avisa; si no, se guardan los de este computador.
+            try { Google.backup() } catch (_: Exception) {}
+            "Sesión iniciada con $email. Tus ajustes quedaron guardados en tu cuenta."
+        }
     }
 
-    private fun youtube(q: String) {
-        try {
-            Desktop.getDesktop().browse(URI("https://www.youtube.com/results?search_query=" + URLEncoder.encode(q, "UTF-8")))
-        } catch (_: Exception) {}
-    }
-
-    // ---------- PIN ----------
-
-    private fun pinTab(): JComponent {
-        val p = column()
-        p.add(title("PIN"))
-        p.add(text("El PIN protege apagar la protección, subir o quitar límites, cambiar la agenda y desinstalar. Mejor si lo guarda otra persona de confianza."))
-        p.add(JButton("Cambiar PIN").apply {
-            addActionListener {
-                if (Pin.ask(this@MainWindow, "PIN actual") && Pin.create(this@MainWindow)) JOptionPane.showMessageDialog(this@MainWindow, "PIN cambiado.")
-            }
-        })
-        return scroll(p)
+    private fun google(working: String, needsSession: Boolean = true, work: () -> String) {
+        if (needsSession && !Google.signedIn) {
+            JOptionPane.showMessageDialog(this, "Primero inicia sesión con Google."); return
+        }
+        accountLabel.text = working
+        Thread {
+            val msg = try { work() } catch (e: Exception) { "No se pudo: ${e.message}" }
+            SwingUtilities.invokeLater { refresh(); JOptionPane.showMessageDialog(this, msg) }
+        }.start()
     }
 
     // ---------- Ayudas ----------
 
-    private fun column() = JPanel().apply {
+    /** Panel que se ajusta al ancho de la ventana (así los textos largos bajan de línea). */
+    private class Column : JPanel(), javax.swing.Scrollable {
+        override fun getPreferredScrollableViewportSize(): Dimension = preferredSize
+        override fun getScrollableUnitIncrement(r: java.awt.Rectangle, o: Int, d: Int) = 16
+        override fun getScrollableBlockIncrement(r: java.awt.Rectangle, o: Int, d: Int) = r.height
+        override fun getScrollableTracksViewportWidth() = true
+        override fun getScrollableTracksViewportHeight() = false
+    }
+
+    private fun page(title: String, intro: String) = Column().apply {
+        isOpaque = false
         layout = BoxLayout(this, BoxLayout.Y_AXIS)
-        border = BorderFactory.createEmptyBorder(12, 16, 12, 16)
+        border = BorderFactory.createEmptyBorder(24, 28, 24, 28)
+        add(Theme.title(title))
+        add(Theme.text(intro))
+        add(Theme.gap(6))
+    }
+
+    private fun row(vararg buttons: JComponent) = JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
+        isOpaque = false
+        alignmentX = 0f
+        buttons.forEachIndexed { i, b -> if (i > 0) add(javax.swing.Box.createHorizontalStrut(10)); add(b) }
+        maximumSize = Dimension(Int.MAX_VALUE, preferredSize.height)
     }
 
     private fun scroll(c: JComponent): JComponent {
-        // En columna: todo alineado a la izquierda y los campos de texto sin estirarse hacia abajo.
         for (child in c.components) {
             if (child !is JComponent) continue
             child.alignmentX = 0f
-            if (child is JTextField) child.maximumSize = Dimension(Int.MAX_VALUE, child.preferredSize.height)
-            if (child is JPanel && child.layout is FlowLayout) child.maximumSize = Dimension(Int.MAX_VALUE, child.preferredSize.height)
+            if (child is JTextField || child is Theme.Card) child.maximumSize = Dimension(Int.MAX_VALUE, child.maximumSize.height)
         }
-        return JScrollPane(c).apply { border = null; verticalScrollBar.unitIncrement = 16 }
-    }
-
-    private fun title(t: String) = JLabel(t).apply {
-        font = font.deriveFont(Font.BOLD, 18f)
-        border = BorderFactory.createEmptyBorder(12, 0, 6, 0)
-        alignmentX = 0f
-    }
-
-    private fun text(t: String) = JTextArea(t).apply {
-        isEditable = false; lineWrap = true; wrapStyleWord = true; isOpaque = false
-        border = BorderFactory.createEmptyBorder(4, 0, 8, 0)
-        alignmentX = 0f
+        return JScrollPane(c).apply {
+            border = null; isOpaque = false; viewport.background = Theme.BG; verticalScrollBar.unitIncrement = 16
+        }
     }
 
     private fun format(sec: Long): String {
         val min = sec / 60
         return if (min < 60) "$min min" else "${min / 60} h ${min % 60} min"
     }
-
-    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
 }

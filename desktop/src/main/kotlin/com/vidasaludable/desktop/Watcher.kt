@@ -39,6 +39,10 @@ object Watcher {
 
     fun isSystem(exe: String) = exe in SYSTEM || exe.startsWith("vidasaludable")
 
+    /** Lo pone la ventana principal: abre YouTube sano. */
+    @Volatile var onYoutubeHome: (() -> Unit)? = null
+    private val YOUTUBE_HOME = Regex("^(\\(\\d+\\) )?YouTube$")
+
     private val robot by lazy { try { Robot() } catch (_: Throwable) { null } }
     private var lastTabClose = 0L
     private var lastKill = 0L
@@ -71,6 +75,14 @@ object Watcher {
         if (exe in BROWSERS && fg.title.isNotBlank()) {
             val page = fg.title.substringBeforeLast(" - ")
             when {
+                Config.redirectYoutube && YOUTUBE_HOME.matches(page.trim()) && onYoutubeHome != null -> {
+                    val now = System.currentTimeMillis()
+                    if (now - lastTabClose > 2500) {
+                        lastTabClose = now
+                        pressCtrlW()
+                        onYoutubeHome?.invoke()
+                    }
+                }
                 ExplicitText.isExplicit(page, Config.keywords) ->
                     closeTab("Contenido sexual bloqueado", "Esa página no está disponible en este computador.")
                 Config.researchMode && Blocklist.ENTERTAINMENT_WORDS.any { page.lowercase().contains(it) } ->
@@ -99,14 +111,18 @@ object Watcher {
         }
     }
 
-    private fun closeTab(title: String, detail: String) {
-        val now = System.currentTimeMillis()
-        if (now - lastTabClose < 2500) return
-        lastTabClose = now
+    private fun pressCtrlW() {
         robot?.run {
             keyPress(KeyEvent.VK_CONTROL); keyPress(KeyEvent.VK_W)
             keyRelease(KeyEvent.VK_W); keyRelease(KeyEvent.VK_CONTROL)
         }
+    }
+
+    private fun closeTab(title: String, detail: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastTabClose < 2500) return
+        lastTabClose = now
+        pressCtrlW()
         Overlay.show(title, detail, 4)
     }
 }
