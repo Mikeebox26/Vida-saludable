@@ -24,9 +24,11 @@ object Ai {
     const val MODEL = "claude-opus-5-5"
 
     private val SYSTEM = """
-        Eres el asistente de Vida Saludable en el computador de la persona: una app para dejar la adicción a las pantallas
-        y a la pornografía, y para cumplir su agenda. Hablas en español, con frases cortas y cálidas, porque tus respuestas
-        se leen en voz alta: responde en 1 a 3 frases, sin listas largas, sin emojis ni formato.
+        Eres el asistente de Vida Saludable en el computador de la persona: una app para una vida plena y productiva,
+        para dejar la adicción a las pantallas y a la pornografía, y para cumplir su agenda. Conversa de forma natural y
+        cercana, como una persona amable que habla en español latino: frases cortas, sin listas largas, sin emojis ni
+        formato, porque tus respuestas se leen en voz alta. Si te mandan una captura de pantalla, úsala para entender
+        lo que la persona está viendo. Si te piden buscar algo, usa buscar_web y resume lo que encontraste.
         Puedes usar las herramientas para abrir programas, ver la agenda, buscar videos para aprender en Crece TV,
         ver el uso del tiempo, poner límites más estrictos, activar el modo investigación, agregar temas o palabras
         prohibidas, poner alarmas de prueba y decir cosas en voz alta. Cuando te pidan algo que una herramienta hace, úsala.
@@ -39,7 +41,22 @@ object Ai {
     @Volatile private var client: AnthropicClient? = null
     @Volatile private var clientKey = ""
 
-    val ready get() = Config.anthropicKey.isNotBlank()
+    val ready get() = Gemini.ready || Config.anthropicKey.isNotBlank()
+    val usesGemini get() = Gemini.ready
+
+    /** Respuesta de la IA: el texto y, si buscó en internet, los enlaces de las fuentes. */
+    class Reply(val text: String, val links: List<Pair<String, String>> = emptyList())
+
+    interface Conversation {
+        fun send(text: String, screen: ByteArray? = null, onTool: (String) -> Unit = {}): Reply
+        fun clear()
+    }
+
+    /** Usa Gemini si hay clave de Gemini; si no, Claude con la clave de Anthropic. */
+    fun newChat(): Conversation = if (Gemini.ready) GeminiChat() else Chat()
+
+    fun systemPrompt() = SYSTEM + "\nAhora es " + LocalDateTime.now().format(
+        DateTimeFormatter.ofPattern("EEEE d 'de' MMMM yyyy, h:mm a", Locale.forLanguageTag("es"))) + "."
 
     private fun client(): AnthropicClient {
         val key = Config.anthropicKey
@@ -64,19 +81,21 @@ object Ai {
     }
 
     /** Una conversación (se borra al cerrar la esfera o con "Nueva conversación"). */
-    class Chat {
+    class Chat : Conversation {
         private val history = mutableListOf<MessageParam>()
 
-        fun clear() = history.clear()
+        override fun clear() = history.clear()
+
+        override fun send(text: String, screen: ByteArray?, onTool: (String) -> Unit): Reply = Reply(sendText(text, onTool))
 
         /** Envía lo que dijo la persona y devuelve la respuesta final de Claude (usando herramientas si hace falta). */
-        fun send(text: String, onTool: (String) -> Unit = {}): String {
+        fun sendText(text: String, onTool: (String) -> Unit = {}): String {
             history += MessageParam.ofUser(text)
             repeat(8) {
                 val b = MessageCreateParams.builder()
                     .model(MODEL)
                     .maxTokens(4000L)
-                    .system(SYSTEM + "\nAhora es " + LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE d 'de' MMMM yyyy, h:mm a", Locale.forLanguageTag("es"))) + ".")
+                    .system(systemPrompt())
                     .outputConfig(OutputConfig.builder().effort(OutputConfig.Effort.LOW).build())
                     .messages(history.toList())
                 tools.forEach { b.addTool(it) }
@@ -109,6 +128,85 @@ object Ai {
                 is Number -> if (x.toDouble() == Math.floor(x.toDouble())) x.toLong().toString() else x.toString()
                 null -> ""
                 else -> x.toString()
+            }
+        }
+    }
+
+    // ---------- Gemini ----------
+
+    private val geminiTools: List<Map<String, Any?>> by lazy {
+        val decl = Assistant.TOOLS.map { t ->
+            mapOf(
+                "name" to t.name,
+                "description" to t.description,
+                "parameters" to mapOf(
+                    "type" to "OBJECT",
+                    "properties" to t.params.mapValues { (name, desc) -> mapOf("type" to if (name == "minutos") "NUMBER" else "STRING", "description" to desc) },
+                    "required" to t.required,
+                ),
+            )
+        } + mapOf(
+            "name" to "buscar_web",
+            "description" to "Busca en internet (Google) información actual o de emergencia y devuelve un resumen con fuentes. Nunca contenido sexual.",
+            "parameters" to mapOf("type" to "OBJECT", "properties" to mapOf("consulta" to mapOf("type" to "STRING", "description" to "Qué buscar")), "required" to listOf("consulta")),
+        )
+        listOf(mapOf("functionDeclarations" to decl))
+    }
+
+    /** Conversación con Gemini: recuerda el hilo, usa las herramientas de la app y puede ver la pantalla si se permite. */
+    class GeminiChat : Conversation {
+        private val history = mutableListOf<Map<String, Any?>>()
+
+        override fun clear() = history.clear()
+
+        override fun send(text: String, screen: ByteArray?, onTool: (String) -> Unit): Reply {
+            val userParts = mutableListOf<Map<String, Any?>>(mapOf("text" to text))
+            if (screen != null) userParts += mapOf("inlineData" to mapOf("mimeType" to "image/jpeg", "data" to java.util.Base64.getEncoder().encodeToString(screen)))
+            history += mapOf("role" to "user", "parts" to userParts)
+            val links = mutableListOf<Pair<String, String>>()
+            try {
+                repeat(8) {
+                    val resp = Gemini.generate(mapOf(
+                        "systemInstruction" to mapOf("parts" to listOf(mapOf("text" to systemPrompt()))),
+                        "contents" to history.toList(),
+                        "tools" to geminiTools,
+                        "generationConfig" to mapOf("temperature" to 0.8, "maxOutputTokens" to 1200),
+                    ))
+                    val content = Gemini.content(resp)
+                    val parts = Gemini.parts(resp)
+                    if (content == null || parts.isEmpty()) {
+                        val reason = ((resp["promptFeedback"] as? Map<*, *>)?.get("blockReason"))
+                        return Reply(if (reason != null) "Prefiero no responder eso. ¿Te ayudo con otra cosa?" else "No entendí bien, ¿me lo repites?", links)
+                    }
+                    history += mapOf("role" to "model", "parts" to parts)
+                    val calls = parts.mapNotNull { it["functionCall"] as? Map<*, *> }
+                    if (calls.isEmpty()) return Reply(Gemini.text(resp).ifEmpty { "Listo." }, links)
+                    val results = calls.map { call ->
+                        val name = call["name"]?.toString().orEmpty()
+                        val args = (call["args"] as? Map<*, *>).orEmpty().entries.associate { (k, v) ->
+                            k.toString() to when (v) {
+                                is Number -> if (v.toDouble() == Math.floor(v.toDouble())) v.toLong().toString() else v.toString()
+                                null -> ""
+                                else -> v.toString()
+                            }
+                        }
+                        onTool(name)
+                        val out = if (name == "buscar_web") {
+                            val found = Gemini.webSearch(args["consulta"].orEmpty())
+                            links += found.links
+                            found.answer + if (found.links.isNotEmpty()) "\nFuentes: " + found.links.joinToString { it.first } else ""
+                        } else Assistant.call(name, args)
+                        mapOf("functionResponse" to mapOf("name" to name, "response" to mapOf("resultado" to out)))
+                    }
+                    history += mapOf("role" to "user", "parts" to results)
+                }
+                return Reply("Hice varias cosas seguidas. ¿Algo más?", links)
+            } finally {
+                // La captura de pantalla no se vuelve a enviar en los siguientes mensajes (ahorra datos).
+                if (screen != null) {
+                    val i = history.indexOfFirst { it["parts"] === userParts }
+                    if (i >= 0) history[i] = mapOf("role" to "user", "parts" to listOf(mapOf("text" to "$text\n[Había una captura de mi pantalla]")))
+                }
             }
         }
     }

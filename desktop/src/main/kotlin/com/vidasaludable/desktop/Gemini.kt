@@ -1,0 +1,116 @@
+package com.vidasaludable.desktop
+
+import com.vidasaludable.app.ExplicitText
+import java.net.HttpURLConnection
+import java.net.URI
+import java.util.Base64
+
+/**
+ * Gemini (Google AI Studio) para la esfera de IA: conversación con herramientas de la app, búsqueda en
+ * internet con fuentes, transcripción de voz y voz natural. La clave la pone la persona en la app y se guarda
+ * cifrada (Secret); nunca está en el código.
+ */
+object Gemini {
+
+    private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+    private val FALLBACK_MODELS = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.0-flash")
+    private const val TTS_MODEL = "gemini-2.5-flash-preview-tts"
+
+    val ready get() = Config.geminiKey.isNotBlank()
+
+    class ApiError(val code: Int, msg: String) : Exception(msg)
+
+    /** POST a un modelo; si el modelo elegido ya no existe (404), prueba los de respaldo. */
+    fun generate(body: Map<String, Any?>, model: String = Config.geminiModel): Map<*, *> {
+        val models = (listOf(model) + FALLBACK_MODELS).distinct()
+        var last: Exception? = null
+        for (m in models) {
+            try {
+                return post(m, body)
+            } catch (e: ApiError) {
+                last = e
+                if (e.code != 404) throw e
+            }
+        }
+        throw last ?: ApiError(0, "sin modelo")
+    }
+
+    fun post(model: String, body: Map<String, Any?>): Map<*, *> {
+        val c = URI("$BASE$model:generateContent").toURL().openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.connectTimeout = 20000; c.readTimeout = 90000
+        c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        c.setRequestProperty("x-goog-api-key", Config.geminiKey)
+        c.outputStream.use { it.write(Json.write(body).toByteArray(Charsets.UTF_8)) }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            val msg = ((Json.parse(text) as? Map<*, *>)?.get("error") as? Map<*, *>)?.get("message")?.toString() ?: "HTTP $code"
+            throw ApiError(code, msg)
+        }
+        return Json.parse(text) as? Map<*, *> ?: emptyMap<String, Any>()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun parts(resp: Map<*, *>): List<Map<String, Any?>> {
+        val cand = (resp["candidates"] as? List<*>)?.firstOrNull() as? Map<*, *> ?: return emptyList()
+        return ((cand["content"] as? Map<*, *>)?.get("parts") as? List<*>)?.mapNotNull { it as? Map<String, Any?> }.orEmpty()
+    }
+
+    fun content(resp: Map<*, *>): Map<*, *>? =
+        ((resp["candidates"] as? List<*>)?.firstOrNull() as? Map<*, *>)?.get("content") as? Map<*, *>
+
+    fun text(resp: Map<*, *>) = parts(resp).filter { it["thought"] != true }.mapNotNull { it["text"] as? String }.joinToString("").trim()
+
+    // ---------- Búsqueda en internet con fuentes ----------
+
+    class Found(val answer: String, val links: List<Pair<String, String>>)
+
+    /** Busca con Google (grounding) y devuelve un resumen corto y los enlaces; nada sexual. */
+    fun webSearch(query: String): Found {
+        if (ExplicitText.isExplicit(query, Config.keywords)) return Found("Esa búsqueda está bloqueada por Vida Saludable.", emptyList())
+        val resp = generate(mapOf(
+            "contents" to listOf(mapOf("role" to "user", "parts" to listOf(mapOf("text" to
+                "Busca en internet y responde en español, en 2 a 4 frases claras: $query")))),
+            "tools" to listOf(mapOf("google_search" to emptyMap<String, Any>())),
+        ))
+        val cand = (resp["candidates"] as? List<*>)?.firstOrNull() as? Map<*, *>
+        val chunks = ((cand?.get("groundingMetadata") as? Map<*, *>)?.get("groundingChunks") as? List<*>).orEmpty()
+        val links = chunks.mapNotNull { (it as? Map<*, *>)?.get("web") as? Map<*, *> }
+            .mapNotNull { w -> val u = w["uri"]?.toString() ?: return@mapNotNull null; (w["title"]?.toString() ?: u) to u }
+            .filter { !ExplicitText.isExplicit(it.first, Config.keywords) }
+            .distinctBy { it.first }.take(5)
+        return Found(text(resp).ifBlank { "No encontré nada claro." }, links)
+    }
+
+    // ---------- Voz ----------
+
+    /** Transcribe una grabación (WAV) a texto en español. */
+    fun transcribe(wav: ByteArray): String {
+        val resp = generate(mapOf(
+            "contents" to listOf(mapOf("role" to "user", "parts" to listOf(
+                mapOf("text" to "Transcribe exactamente lo que dice la persona en este audio (normalmente en español). " +
+                    "Responde solo con la transcripción, sin comillas ni comentarios. Si no hay palabras claras, responde con un guion: -"),
+                mapOf("inlineData" to mapOf("mimeType" to "audio/wav", "data" to Base64.getEncoder().encodeToString(wav))),
+            ))),
+            "generationConfig" to mapOf("temperature" to 0),
+        ))
+        return text(resp).trim().let { if (it == "-" || it.length < 2) "" else it }
+    }
+
+    /** Voz natural: devuelve audio PCM de 16 bits a 24 kHz, o null si no está disponible. */
+    fun speech(text: String, voice: String = "Kore"): ByteArray? = try {
+        val resp = post(TTS_MODEL, mapOf(
+            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to "Di con voz cálida y natural, en español: $text")))),
+            "generationConfig" to mapOf(
+                "responseModalities" to listOf("AUDIO"),
+                "speechConfig" to mapOf("voiceConfig" to mapOf("prebuiltVoiceConfig" to mapOf("voiceName" to voice))),
+            ),
+        ))
+        val data = parts(resp).firstNotNullOfOrNull { (it["inlineData"] as? Map<*, *>)?.get("data") as? String }
+        data?.let { Base64.getDecoder().decode(it) }
+    } catch (e: Exception) {
+        Log.w("voz de Gemini: ${e.message}"); null
+    }
+}

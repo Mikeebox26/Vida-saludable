@@ -29,6 +29,7 @@ object Tray {
         if (!SystemTray.isSupported()) return
         val menu = PopupMenu()
         menu.add(MenuItem("Abrir Vida Saludable").apply { addActionListener { open() } })
+        menu.add(MenuItem("Buscar actualizaciones").apply { addActionListener { Updater.checkFromButton(null) } })
         val t = TrayIcon(icon, "Vida Saludable: protección encendida", menu).apply {
             isImageAutoSize = true
             addActionListener { open() }

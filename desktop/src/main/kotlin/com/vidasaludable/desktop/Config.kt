@@ -45,6 +45,20 @@ object Config {
         get() = (get("palabras") ?: Shared.DEFAULT_KEYWORDS).split(',').map { it.trim() }.filter { it.isNotEmpty() }
         set(v) = set("palabras", v.joinToString(","))
 
+    /** Subtítulos de Crece TV: "" apagados, "es" o "en". Se recuerda la última elección. */
+    var subtitles: String
+        get() = get("subtitulos") ?: ""
+        set(v) = set("subtitulos", v)
+
+    /** Sitios bloqueados extra del usuario (dominios). También van al DNS y a las reglas de los navegadores. */
+    var blockedSites: List<String>
+        get() = (get("sitios") ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        set(v) {
+            val clean = v.map { com.vidasaludable.app.Blocklist.normalizeSite(it) }.filter { it.isNotEmpty() }.distinct()
+            set("sitios", clean.joinToString(",").ifEmpty { null })
+            com.vidasaludable.app.Blocklist.userSites = clean.toSet()
+        }
+
     // ---------- Modo investigación ----------
     val researchMode get() = get("investigacion") == today()
     val researchTrigger get() = get("investigacion_por") ?: ""
@@ -135,8 +149,27 @@ object Config {
     // ---------- Cuenta de Google ----------
     /** Clave de API de Anthropic para la esfera de IA (no se respalda en Google). */
     var anthropicKey: String
-        get() = get("clave_ia").orEmpty()
-        set(v) = set("clave_ia", v.trim())
+        get() = Secret.reveal(get("clave_ia").orEmpty())
+        set(v) = set("clave_ia", Secret.protect(v.trim()))
+
+    /** Clave de Gemini (Google AI Studio) para la esfera de IA, cifrada con DPAPI. */
+    var geminiKey: String
+        get() = Secret.reveal(get("clave_gemini").orEmpty())
+        set(v) = set("clave_gemini", Secret.protect(v.trim()))
+
+    var geminiModel: String
+        get() = get("modelo_gemini").orEmpty().ifBlank { "gemini-2.5-flash" }
+        set(v) = set("modelo_gemini", v.trim())
+
+    /** La esfera puede ver la pantalla (solo si la persona lo permite). */
+    var aiSeeScreen: Boolean
+        get() = get("ia_ve_pantalla") == "si"
+        set(v) = set("ia_ve_pantalla", if (v) "si" else "no")
+
+    /** Voz natural de Gemini (si falla, la voz de Windows). */
+    var aiNaturalVoice: Boolean
+        get() = get("ia_voz_natural") != "no"
+        set(v) = set("ia_voz_natural", if (v) "si" else "no")
 
     var showOrb: Boolean
         get() = get("esfera_ia") != "no"
@@ -145,6 +178,11 @@ object Config {
     var googleEmail: String
         get() = get("google_correo") ?: ""
         set(v) = set("google_correo", v.ifEmpty { null })
+
+    /** Si Google dio permiso de leer el calendario al iniciar sesión. */
+    var googleCalendar: Boolean
+        get() = get("google_calendario") == "si"
+        set(v) = set("google_calendario", if (v) "si" else null)
 
     var googleRefreshToken: String
         get() = get("google_token") ?: ""
@@ -188,7 +226,7 @@ object Config {
         set(v) = set("respaldo", v)
 
     /** Ajustes que se guardan en la cuenta de Google (no el uso del día ni las claves). */
-    private val BACKUP_KEYS = listOf("pin", "palabras", "limites", "agenda_ics", "temas", "inicio_al_encender", "ocultar_escritorio", "canales", "youtube_desvio")
+    private val BACKUP_KEYS = listOf("pin", "palabras", "sitios", "limites", "agenda_ics", "temas", "inicio_al_encender", "ocultar_escritorio", "canales", "youtube_desvio")
 
     @Synchronized fun exportBackup(): String {
         val out = Properties()

@@ -8,26 +8,24 @@ import javax.swing.ImageIcon
 import javax.swing.filechooser.FileSystemView
 
 /**
- * Programas del menú Inicio de Windows para la pantalla de inicio de la app: solo programas,
- * nada de archivos (notas, PDF, enlaces a páginas, desinstaladores ni ayudas).
+ * Programas instalados para el escritorio Vida Saludable: solo programas de verdad (Claude, Word, AutoCAD,
+ * navegadores, WhatsApp…), nada de archivos ni herramientas de Windows (registro, servicios, lupa, etc.).
+ * Cada uno con su ícono original, sacado del programa en alta resolución.
  */
 object Apps {
 
     class App(val name: String, val appId: String, val exe: String?, val shortcut: File?,
-              val target: String = "", val logo: String = "") {
-        val icon: Icon? by lazy { iconFor(target, shortcut, logo) }
+              val target: String = "", val logo: String = "", val png: String = "") {
+        val icon: Icon? by lazy { iconFor(target, shortcut, logo, png) }
     }
 
-    /**
-     * El ícono real del programa: el logo de la app de la Tienda (WhatsApp, etc.), el del .exe en alta
-     * resolución (sin la flechita de acceso directo) o, si no, el del acceso directo.
-     */
-    fun iconFor(target: String?, shortcut: File?, logo: String?, size: Int = 48): Icon? {
-        val fsv = FileSystemView.getFileSystemView()
-        if (!logo.isNullOrBlank()) runCatching {
-            val img = ImageIO.read(File(logo))
+    /** El ícono real: el PNG sacado del programa, el logo de la app de la Tienda o, si no, el de Windows. */
+    fun iconFor(target: String?, shortcut: File?, logo: String?, png: String? = null, size: Int = 48): Icon? {
+        for (f in listOf(png, logo)) if (!f.isNullOrBlank()) runCatching {
+            val img = ImageIO.read(File(f))
             if (img != null) return ImageIcon(img.getScaledInstance(size, size, Image.SCALE_SMOOTH))
         }
+        val fsv = FileSystemView.getFileSystemView()
         if (!target.isNullOrBlank() && target.endsWith(".exe", true)) {
             val f = File(target)
             if (f.isFile) runCatching { fsv.getSystemIcon(f, size, size) }.getOrNull()?.let { return it }
@@ -35,6 +33,123 @@ object Apps {
         if (shortcut != null) runCatching { fsv.getSystemIcon(shortcut, size, size) }.getOrNull()?.let { return it }
         return null
     }
+
+    /** Carpetas del menú Inicio que son herramientas de Windows, no programas. */
+    private val SKIP_FOLDERS = listOf(
+        "windows tools", "herramientas de windows", "administrative tools", "herramientas administrativas",
+        "accessibility", "accesibilidad", "system tools", "herramientas del sistema", "windows powershell",
+        "maintenance", "mantenimiento", "windows accessories", "accesorios de windows", "accessories", "accesorios",
+        "startup", "windows system", "sistema de windows", "windows administrative tools",
+    )
+
+    /** Nombres de funciones o ayudantes, no programas. */
+    private val SKIP_WORDS = listOf(
+        "uninstall", "desinstalar", "unins000", "help", "ayuda", "readme", "léeme", "leeme", "manual", "documentation",
+        "documentación", "license", "licencia", "release notes", "notas de la versión", "website", "sitio web", "web site",
+        "changelog", "what's new", "novedades", "support", "soporte", "faq", "tutorial", "guía", "guide", "debug",
+        "report", "reportar", "crash", "crashreport", "reset", "online update", "update", "actualizar", "actualización", "image cache", "import", "export",
+        "migrate", "attach", "3gb", "ole object", "configurar", "configuración", "configure", "configuration", "diagnóstico", "diagnostics", "repair", "reparar", "cleanup",
+        "registry", "registro", "command prompt", "símbolo del sistema", "powershell", "terminal", "control panel",
+        "panel de control", "services", "servicios", "event viewer", "visor de eventos", "task scheduler",
+        "programador de tareas", "recovery", "recuperación", "odbc", "orígenes de datos", "iscsi", "defrag", "desfragmentar",
+        "steps recorder", "print management", "magnifier", "lupa", "narrator", "narrador", "on-screen keyboard",
+        "teclado en pantalla", "character map", "mapa de caracteres", "speech", "acceso por voz", "voice access",
+        "live captions", "subtítulos en directo", "quick assist", "asistencia rápida", "remote desktop",
+        "conexión a escritorio", "system information", "información del sistema", "resource monitor", "monitor de",
+        "performance", "rendimiento", "disk cleanup", "liberador", "memory diagnostic", "computer management",
+        "administración de equipos", "administrador de tareas", "task manager", "seguridad de", "windows security",
+        "windows defender", "firewall", "audio center", "sound recorder", "grabadora", "recortes", "snipping",
+        "feedback", "opiniones", "get started", "introducción", "tips", "sugerencias", "clock", "reloj", "alarms", "alarmas",
+        "camera", "cámara", "sticky notes", "notas rápidas", "game bar", "copias de seguridad", "backup", "click to do",
+        "dev home", "media player", "reproductor multimedia", "windows media", "photos", "fotos",
+        "calculadora", "calculator", "bloc de notas", "notepad", "wordpad", "explorador de archivos", "file explorer",
+        "microsoft store", "enlace móvil", "phone link", "directiva", "policy", "settings",
+        "ejecutar", "xbox", "editor del registro", "cmd", "explorer",
+    )
+    private val FILE_EXT = listOf(
+        ".txt", ".pdf", ".doc", ".docx", ".rtf", ".md", ".chm", ".htm", ".html", ".url", ".log", ".ini", ".xml", ".json",
+        ".jpg", ".png", ".mp3", ".mp4", ".xls", ".xlsx", ".csv", ".zip", ".msc", ".cpl", ".bat", ".cmd", ".ps1", ".vbs",
+    )
+    private val SKIP_EXES = setOf("hh.exe", "winhlp32.exe", "mmc.exe", "cmd.exe", "powershell.exe", "rundll32.exe", "control.exe")
+
+    /** Apps de la Tienda que vienen con Windows (funciones del sistema, no programas). */
+    private val SYSTEM_APP_IDS = listOf(
+        "microsoft.windows", "windows.", "microsoftwindows.", "microsoftcorporationii.", "microsoft.screensketch",
+        "microsoft.paint", "microsoft.mspaint", "microsoft.microsoftstickynotes", "microsoft.getstarted", "microsoft.gethelp",
+        "microsoft.yourphone", "microsoft.xbox", "microsoft.gamingapp", "microsoft.bing", "microsoft.people",
+        "microsoft.zune", "microsoft.devhome", "microsoft.549981c3f5f10", "microsoft.powerautomatedesktop",
+        "microsoft.secHealthui".lowercase(), "microsoft.microsoftsolitairecollection", "microsoft.mixedreality",
+        "microsoft.microsoft3dviewer", "microsoft.windowsstore", "microsoft.storepurchaseapp", "microsoft.windowsterminal",
+        "microsoft.applicationcompatibilityenhancements", "microsoft.autogenerated.", "microsoft.windowsfeedbackhub",
+        // Carpetas de Windows y de System32 escritas como GUID.
+        "{1ac14e77-02e7-4e5d-b744-2eb1ae5198b7}", "{f38bf404-1d43-42f2-9305-67de0b28fc23}", "{d65231b0-b2f1-4857-a4ce-a8e7c6ea7d27}",
+    )
+
+    @Volatile var list: List<App> = emptyList()
+        private set
+
+    private fun startMenuDirs(): List<File> = listOfNotNull(
+        System.getenv("ProgramData")?.let { File(it, "Microsoft\\Windows\\Start Menu\\Programs") },
+        System.getenv("APPDATA")?.let { File(it, "Microsoft\\Windows\\Start Menu\\Programs") },
+    )
+
+    /** Firma de los accesos instalados: cambia cuando se instala o desinstala un programa. */
+    fun signature(): Long {
+        if (!Win.isWindows) return 0
+        val dirs = startMenuDirs() + listOfNotNull(System.getenv("USERPROFILE")?.let { File(it, "Desktop") },
+            System.getenv("PUBLIC")?.let { File(it, "Desktop") })
+        var sig = 0L
+        for (d in dirs) d.walkTopDown().filter { it.isFile && it.name.endsWith(".lnk", true) }.forEach {
+            sig = sig * 31 + it.absolutePath.hashCode() + it.lastModified()
+        }
+        return sig
+    }
+
+    private val iconDir get() = File(Config.dir, "iconos").apply { mkdirs() }
+
+    /**
+     * PowerShell: saca el ícono original de 64 px de cada acceso (el ícono que eligió el programa, o el del .exe)
+     * y lo guarda como PNG. Así WhatsApp o Instagram instalados con Edge muestran su propio ícono, no el de Edge.
+     */
+    private val ICON_FN get() = """
+        Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+        using System; using System.Drawing; using System.Runtime.InteropServices;
+        public static class VsIco {
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+          static extern uint PrivateExtractIcons(string f, int i, int cx, int cy, IntPtr[] h, int[] id, uint n, uint flags);
+          [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+          public static bool Save(string file, int index, string png) {
+            try {
+              var h = new IntPtr[1]; var id = new int[1];
+              uint n = PrivateExtractIcons(file, index, 64, 64, h, id, 1, 0);
+              if (n == 0 || n == 0xFFFFFFFF || h[0] == IntPtr.Zero) return false;
+              using (var ic = Icon.FromHandle(h[0])) using (var b = ic.ToBitmap()) b.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+              DestroyIcon(h[0]); return true;
+            } catch { return false; }
+          }
+        }
+        '@ -ErrorAction SilentlyContinue
+        ${'$'}icoDir = '${iconDir.absolutePath.replace("'", "''")}'
+        function IconPng(${'$'}lnk, ${'$'}target, ${'$'}iconLoc) {
+          ${'$'}file = ''; ${'$'}idx = 0
+          if (${'$'}iconLoc -and ${'$'}iconLoc -notmatch '^,') {
+            ${'$'}parts = ${'$'}iconLoc.Split(','); ${'$'}file = [Environment]::ExpandEnvironmentVariables(${'$'}parts[0])
+            if (${'$'}parts.Length -gt 1) { ${'$'}idx = [int]${'$'}parts[1] }
+          }
+          if (-not ${'$'}file -or -not (Test-Path -LiteralPath ${'$'}file)) { ${'$'}file = ${'$'}target; ${'$'}idx = 0 }
+          if (-not ${'$'}file -or -not (Test-Path -LiteralPath ${'$'}file)) { ${'$'}file = ${'$'}lnk; ${'$'}idx = 0 }
+          if (-not ${'$'}file) { return '' }
+          ${'$'}key = [BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(${'$'}file + '|' + ${'$'}idx))).Replace('-', '')
+          ${'$'}png = Join-Path ${'$'}icoDir (${'$'}key + '.png')
+          if (Test-Path -LiteralPath ${'$'}png) { return ${'$'}png }
+          if ([VsIco]::Save(${'$'}file, ${'$'}idx, ${'$'}png)) { return ${'$'}png }
+          try {
+            ${'$'}i = [System.Drawing.Icon]::ExtractAssociatedIcon(${'$'}file)
+            if (${'$'}i) { ${'$'}i.ToBitmap().Save(${'$'}png, [System.Drawing.Imaging.ImageFormat]::Png); return ${'$'}png }
+          } catch {}
+          return ''
+        }
+    """.trimIndent()
 
     /** PowerShell que da el logo PNG de una app de la Tienda a partir de su AppID (Familia!App). */
     private val LOGO_FN = """
@@ -62,71 +177,74 @@ object Apps {
         }
     """.trimIndent()
 
-    private val SKIP_WORDS = listOf(
-        "uninstall", "desinstal", "unins", "help", "ayuda", "readme", "léeme", "leeme", "manual", "documentation",
-        "documentación", "license", "licencia", "release notes", "notas de la versión", "website", "sitio web", "web site",
-        "changelog", "what's new", "novedades", "support", "soporte", "faq", "tutorial", "guía", "guide", "debug",
-    )
-    private val FILE_EXT = listOf(
-        ".txt", ".pdf", ".doc", ".docx", ".rtf", ".md", ".chm", ".htm", ".html", ".url", ".log", ".ini", ".xml", ".json",
-        ".jpg", ".png", ".mp3", ".mp4", ".xls", ".xlsx", ".csv", ".zip",
-    )
-    // Visores de ayuda: no son programas para el usuario.
-    private val SKIP_EXES = setOf("hh.exe", "winhlp32.exe")
+    /** ¿Es un programa de verdad? (no archivo, no herramienta de Windows, no ayudante). */
+    private fun isProgram(name: String, id: String, target: String, folder: String): Boolean {
+        val low = name.lowercase()
+        val idLow = id.lowercase()
+        val t = target.lowercase()
+        val windir = (System.getenv("WINDIR") ?: "C:\\Windows").lowercase()
+        val exe = t.takeIf { it.endsWith(".exe") }?.let { File(it).name }
+        return when {
+            name.isBlank() -> false
+            SKIP_WORDS.any { w -> Regex("(^|[^\\p{L}\\d])" + Regex.escape(w) + "($|[^\\p{L}\\d])").containsMatchIn(low) } -> false
+            SKIP_FOLDERS.any { folder.lowercase().split('\\').contains(it) } -> false
+            idLow.startsWith("http") || FILE_EXT.any { idLow.endsWith(it) } -> false
+            target.isNotEmpty() && !t.endsWith(".exe") -> false
+            t.startsWith("$windir\\") -> false
+            exe != null && (exe in SKIP_EXES || exe.startsWith("unins")) -> false
+            target.isEmpty() && SYSTEM_APP_IDS.any { idLow.startsWith(it) } -> false
+            else -> true
+        }
+    }
 
-    @Volatile var list: List<App> = emptyList()
-        private set
-
-    private fun startMenuDirs(): List<File> = listOfNotNull(
-        System.getenv("ProgramData")?.let { File(it, "Microsoft\\Windows\\Start Menu\\Programs") },
-        System.getenv("APPDATA")?.let { File(it, "Microsoft\\Windows\\Start Menu\\Programs") },
-    )
-
-    /** Lee los programas (tarda uno o dos segundos). */
+    /** Lee los programas (tarda unos segundos la primera vez, mientras guarda los íconos). */
     fun load(): List<App> {
         if (!Win.isWindows) return emptyList()
-        // Accesos directos .lnk: dan el ícono y el programa al que apuntan.
-        val shortcuts = startMenuDirs().flatMap { d -> d.walkTopDown().filter { it.isFile && it.name.endsWith(".lnk", true) }.toList() }
-        val byName = shortcuts.groupBy { it.name.dropLast(4).lowercase() }.mapValues { it.value.first() }
         val script = """
             [Console]::OutputEncoding = [Text.Encoding]::UTF8
             ${'$'}sh = New-Object -ComObject WScript.Shell
-            ${'$'}targets = @{}
+            $ICON_FN
+            $LOGO_FN
+            ${'$'}info = @{}
             foreach (${'$'}d in @(${'$'}env:ProgramData + '\Microsoft\Windows\Start Menu\Programs', ${'$'}env:APPDATA + '\Microsoft\Windows\Start Menu\Programs')) {
               Get-ChildItem -Path ${'$'}d -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
-                try { ${'$'}targets[${'$'}_.BaseName.ToLower()] = ${'$'}sh.CreateShortcut(${'$'}_.FullName).TargetPath } catch {}
+                try {
+                  ${'$'}sc = ${'$'}sh.CreateShortcut(${'$'}_.FullName)
+                  ${'$'}folder = ${'$'}_.DirectoryName.Substring([Math]::Min(${'$'}d.Length, ${'$'}_.DirectoryName.Length)).Trim('\')
+                  ${'$'}info[${'$'}_.BaseName.ToLower()] = @(${'$'}_.FullName, ${'$'}sc.TargetPath, ${'$'}sc.IconLocation, ${'$'}folder)
+                } catch {}
               }
             }
-            $LOGO_FN
-            Get-StartApps | ForEach-Object { 'APP|' + ${'$'}_.Name + '|' + ${'$'}_.AppID + '|' + ${'$'}targets[${'$'}_.Name.ToLower()] + '|' + (Logo ${'$'}_.AppID) }
-        """.trimIndent()
-        val out = Win.powershell(script, timeoutSec = 60).out
-        val apps = out.lines().filter { it.startsWith("APP|") }.mapNotNull { line ->
-            val parts = line.split('|')
-            if (parts.size < 3) return@mapNotNull null
-            val name = parts[1].trim()
-            val id = parts[2].trim()
-            val target = parts.getOrNull(3)?.trim().orEmpty()
-            val logo = parts.getOrNull(4)?.trim().orEmpty()
-            val exe = target.takeIf { it.endsWith(".exe", true) }?.let { File(it).name.lowercase() }
-            val low = name.lowercase()
-            val idLow = id.lowercase()
-            when {
-                name.isEmpty() || id.isEmpty() -> null
-                SKIP_WORDS.any { low.contains(it) } -> null
-                idLow.startsWith("http") || FILE_EXT.any { idLow.endsWith(it) } -> null
-                target.isNotEmpty() && FILE_EXT.any { target.lowercase().endsWith(it) } -> null
-                exe != null && (exe in SKIP_EXES || exe.startsWith("unins")) -> null
-                else -> App(name, id, exe, byName[low], target, logo)
+            Get-StartApps | ForEach-Object {
+              ${'$'}i = ${'$'}info[${'$'}_.Name.ToLower()]
+              ${'$'}lnk = ''; ${'$'}target = ''; ${'$'}icon = ''; ${'$'}folder = ''
+              if (${'$'}i) { ${'$'}lnk = ${'$'}i[0]; ${'$'}target = ${'$'}i[1]; ${'$'}icon = ${'$'}i[2]; ${'$'}folder = ${'$'}i[3] }
+              ${'$'}png = ''
+              if (${'$'}lnk) { ${'$'}png = IconPng ${'$'}lnk ${'$'}target ${'$'}icon }
+              'APP|' + ${'$'}_.Name + '|' + ${'$'}_.AppID + '|' + ${'$'}target + '|' + (Logo ${'$'}_.AppID) + '|' + ${'$'}png + '|' + ${'$'}folder + '|' + ${'$'}lnk
             }
+        """.trimIndent()
+        val out = Win.powershell(script, timeoutSec = 180).out
+        val apps = out.lines().filter { it.startsWith("APP|") }.mapNotNull { line ->
+            val p = line.split('|')
+            if (p.size < 3) return@mapNotNull null
+            val name = p[1].trim(); val id = p[2].trim()
+            val target = p.getOrNull(3)?.trim().orEmpty()
+            val logo = p.getOrNull(4)?.trim().orEmpty()
+            val png = p.getOrNull(5)?.trim().orEmpty()
+            val folder = p.getOrNull(6)?.trim().orEmpty()
+            val lnk = p.getOrNull(7)?.trim().orEmpty()
+            if (id.isEmpty() || !isProgram(name, id, target, folder)) return@mapNotNull null
+            val exe = target.takeIf { it.endsWith(".exe", true) }?.let { File(it).name.lowercase() }
+            App(name, id, exe, lnk.takeIf { it.isNotEmpty() }?.let { File(it) }, target, logo, png)
         }.distinctBy { it.name.lowercase() }.sortedBy { it.name.lowercase() }
         list = apps
         return apps
     }
 
     /** Accesos directos de programas del escritorio de Windows (sin archivos ni carpetas). */
-    class Shortcut(val name: String, val file: File, val exe: String?, val target: String = "") {
-        val icon: Icon? by lazy { iconFor(target, file, null) }
+    class Shortcut(val name: String, val file: File, val exe: String?, val target: String = "", val png: String = "") {
+        val icon: Icon? by lazy { iconFor(target, file, null, png) }
         val isYoutube get() = name.lowercase().contains("youtube")
     }
 
@@ -138,27 +256,23 @@ object Apps {
         val script = """
             [Console]::OutputEncoding = [Text.Encoding]::UTF8
             ${'$'}sh = New-Object -ComObject WScript.Shell
+            $ICON_FN
             foreach (${'$'}d in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'))) {
               Get-ChildItem -Path ${'$'}d -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
-                ${'$'}t = ''
-                try { ${'$'}t = ${'$'}sh.CreateShortcut(${'$'}_.FullName).TargetPath } catch {}
-                'LNK|' + ${'$'}_.BaseName + '|' + ${'$'}_.FullName + '|' + ${'$'}t
+                ${'$'}t = ''; ${'$'}ic = ''
+                try { ${'$'}sc = ${'$'}sh.CreateShortcut(${'$'}_.FullName); ${'$'}t = ${'$'}sc.TargetPath; ${'$'}ic = ${'$'}sc.IconLocation } catch {}
+                'LNK|' + ${'$'}_.BaseName + '|' + ${'$'}_.FullName + '|' + ${'$'}t + '|' + (IconPng ${'$'}_.FullName ${'$'}t ${'$'}ic)
               }
             }
         """.trimIndent()
-        val list = Win.powershell(script, timeoutSec = 40).out.lines().filter { it.startsWith("LNK|") }.mapNotNull { line ->
+        val list = Win.powershell(script, timeoutSec = 90).out.lines().filter { it.startsWith("LNK|") }.mapNotNull { line ->
             val p = line.split('|')
             if (p.size < 3) return@mapNotNull null
             val name = p[1].trim(); val path = p[2].trim(); val target = p.getOrNull(3)?.trim().orEmpty()
-            val low = name.lowercase(); val t = target.lowercase()
-            when {
-                name.isEmpty() || name.equals("Vida Saludable", true) -> null
-                SKIP_WORDS.any { low.contains(it) } -> null
-                // Solo programas: el destino es un .exe o una app de la Tienda (sin destino). Nada de archivos ni carpetas.
-                target.isNotEmpty() && !t.endsWith(".exe") -> null
-                t.endsWith(".exe") && File(t).name.let { it in SKIP_EXES || it.startsWith("unins") } -> null
-                else -> Shortcut(name, File(path), if (t.endsWith(".exe")) File(t).name else null, target)
-            }
+            val png = p.getOrNull(4)?.trim().orEmpty()
+            if (name.equals("Vida Saludable", true) || name.equals("Crece TV", true)) return@mapNotNull null
+            if (!isProgram(name, "", target, "")) return@mapNotNull null
+            Shortcut(name, File(path), target.takeIf { it.endsWith(".exe", true) }?.let { File(it).name.lowercase() }, target, png)
         }.distinctBy { it.name.lowercase() }
         desktop = list
         return list

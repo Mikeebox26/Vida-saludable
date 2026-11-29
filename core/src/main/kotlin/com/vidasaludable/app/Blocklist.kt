@@ -48,14 +48,39 @@ object Blocklist {
         "milf", "nudes", "escort", "hentai", "xvideos", "onlyfan", "nsfw", "camgirl", "sexcam", "stripchat",
     )
 
+    /**
+     * Redes de anuncios emergentes (pop-ups, pop-unders y "push") que casi siempre muestran contenido +18
+     * o llevan a sitios para adultos. No es un bloqueador de anuncios general: solo estas redes.
+     */
+    private val adultAdDomains = setOf(
+        "exoclick.com", "exosrv.com", "exdynsrv.com", "realsrv.com", "trafficjunky.com", "trafficjunky.net",
+        "juicyads.com", "ero-advertising.com", "plugrush.com", "trafficstars.com", "tsyndicate.com",
+        "adxxx.com", "adultforce.com", "trafficfactory.biz", "twinred.com", "crakrevenue.com", "adspyglass.com",
+        "popads.net", "popcash.net", "propellerads.com", "propellerclick.com", "onclickads.net", "onclkds.com",
+        "clickadu.com", "hilltopads.net", "hilltopads.com", "admaven.com", "ad-maven.com", "galaksion.com",
+        "richpush.co", "pushame.com", "adsterra.com", "a-ads.com", "popmyads.com", "popunder.net",
+        "mgid-adult.com", "trafficshop.com", "magsrv.com", "pemsrv.com", "chaturbate-ads.com",
+    )
+
+    /** Sitios que agregó la persona (además de los de la app). Los pone cada app al arrancar. */
+    @Volatile var userSites: Set<String> = emptySet()
+        set(v) { field = v.map { normalizeSite(it) }.filter { it.isNotEmpty() }.toSet() }
+
+    /** "https://www.Ejemplo.com/algo?x" → "ejemplo.com". */
+    fun normalizeSite(raw: String): String = raw.trim().lowercase()
+        .substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').substringBefore(':')
+        .removePrefix("www.").trimEnd('.')
+        .takeIf { it.contains('.') && it.all { c -> c.isLetterOrDigit() || c == '.' || c == '-' } } ?: ""
+
     /** Dominios bloqueados (sin los servidores de DNS cifrado), para las reglas de los navegadores del computador. */
-    val BLOCKED_SITES: List<String> get() = blockedDomains.filter { !it.contains("dns") && it != "one.one.one.one" && it != "use-application-dns.net" }.sorted()
+    val BLOCKED_SITES: List<String> get() = (blockedDomains.filter { !it.contains("dns") && it != "one.one.one.one" && it != "use-application-dns.net" } +
+        adultAdDomains + userSites).distinct().sorted()
 
     fun isBlocked(host: String): Boolean {
         val h = host.lowercase().trimEnd('.')
         var d = h
         while (true) {
-            if (d in blockedDomains) return true
+            if (d in blockedDomains || d in adultAdDomains || d in userSites) return true
             val i = d.indexOf('.')
             if (i < 0) break
             d = d.substring(i + 1)

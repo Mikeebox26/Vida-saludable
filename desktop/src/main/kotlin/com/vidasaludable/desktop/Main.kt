@@ -26,6 +26,7 @@ fun main(args: Array<String>) {
     }
 
     if ("--desinstalar" in args) uninstall()
+    com.vidasaludable.app.Blocklist.userSites = Config.blockedSites.toSet()
 
     // Una sola copia: si ya está abierta, se le pide que muestre su ventana.
     val lock = try {
@@ -60,6 +61,7 @@ fun main(args: Array<String>) {
         }
     }, "proteccion").apply { isDaemon = true; start() }
     Watcher.start()
+    History.start()
     Agenda.start()
     Updater.start()
     // Con la sesión de Google iniciada, los ajustes se guardan solos cada hora.

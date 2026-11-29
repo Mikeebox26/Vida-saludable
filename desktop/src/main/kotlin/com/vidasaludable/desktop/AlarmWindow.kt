@@ -44,7 +44,7 @@ object AlarmWindow {
         }
         val start = e.begin.atZone(ZoneId.systemDefault())
         val end = e.end.atZone(ZoneId.systemDefault())
-        panel.add(label("⏰ Es hora de", 26f, Color(0xBF, 0xE8, 0xCF)))
+        panel.add(label("Es hora de", 26f, Color(0xBF, 0xE8, 0xCF)).apply { icon = Ico(Ico.Kind.ALARM, 30, Color(0xBF, 0xE8, 0xCF)); iconTextGap = 12 })
         panel.add(label(e.title, 44f))
         panel.add(label("${HOUR.format(start)} – ${HOUR.format(end)}" + if (e.location.isNotBlank()) "  ·  ${e.location}" else "", 20f))
         if (e.description.isNotBlank()) panel.add(label(e.description.take(300), 16f, Color(0xDD, 0xEE, 0xE4)))
@@ -67,8 +67,8 @@ object AlarmWindow {
         timer = Timer(1000) {
             val passed = System.currentTimeMillis() - opened
             val left = (Shared.EVENT_WAIT_MS - passed).coerceAtLeast(0) / 1000
-            if (left > 0) done.text = "✓ Listo, lo estoy haciendo (en ${left / 60}:${"%02d".format(left % 60)})"
-            else { done.text = "✓ Listo, lo estoy haciendo"; done.isEnabled = true }
+            if (left > 0) done.text = "Listo, lo estoy haciendo (en ${left / 60}:${"%02d".format(left % 60)})"
+            else { done.text = "Listo, lo estoy haciendo"; done.icon = Ico(Ico.Kind.CHECK, 18, Color.WHITE); done.isEnabled = true }
             if (System.currentTimeMillis() - lastVoice >= Shared.REMIND_MS) {
                 lastVoice = System.currentTimeMillis()
                 Voice.say("Recuerda: ${e.title}.")

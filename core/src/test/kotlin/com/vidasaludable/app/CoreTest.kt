@@ -18,6 +18,19 @@ class CoreTest {
     }
 
     @Test
+    fun bloqueaAnunciosAdultosYSitiosDelUsuario() {
+        assertTrue(Blocklist.isBlocked("syndication.exoclick.com"))
+        assertTrue(Blocklist.isBlocked("popads.net"))
+        assertEquals("ejemplo.com", Blocklist.normalizeSite("https://www.Ejemplo.com/ruta?x=1"))
+        assertEquals("", Blocklist.normalizeSite("no es un sitio"))
+        Blocklist.userSites = setOf("https://www.sitio-malo.net/a")
+        assertTrue(Blocklist.isBlocked("m.sitio-malo.net"))
+        assertTrue("sitio-malo.net" in Blocklist.BLOCKED_SITES)
+        Blocklist.userSites = emptySet()
+        assertFalse(Blocklist.isBlocked("sitio-malo.net"))
+    }
+
+    @Test
     fun detectaBusquedasConTrucos() {
         assertTrue(ExplicitText.isExplicit("p0rn0"))
         assertFalse(ExplicitText.isExplicit("receta de arroz con pollo"))

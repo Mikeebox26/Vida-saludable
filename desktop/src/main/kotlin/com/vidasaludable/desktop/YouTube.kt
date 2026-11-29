@@ -121,16 +121,24 @@ object YouTube {
     private fun edge(): String? = listOfNotNull(System.getenv("ProgramFiles(x86)"), System.getenv("ProgramFiles"))
         .map { File(it, "Microsoft\\Edge\\Application\\msedge.exe") }.firstOrNull { it.exists() }?.absolutePath
 
-    /** Abre el video en una ventana limpia (Edge en modo app, sin barra ni recomendaciones de inicio). */
+    /**
+     * Abre el video en una ventana flotante propia (Edge en modo app con la página del reproductor de Crece TV):
+     * se puede mover y cambiar de tamaño, y no muestra la página de YouTube ni sus recomendaciones.
+     */
     fun play(v: Video, area: java.awt.Rectangle? = null) {
-        val url = "https://www.youtube.com/embed/${v.id}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1"
+        val url = Player.url(v)
         val edge = edge()
-        if (!Win.isWindows || edge == null) { Win.openUrl("https://www.youtube.com/watch?v=${v.id}"); return }
+        if (!Win.isWindows || edge == null) { Win.openUrl(url); return }
+        // Ventana flotante abajo a la derecha (o sobre Crece TV si es pequeña). Edge recuerda si la mueves.
+        val screen = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        val w = minOf(960, screen.width * 6 / 10); val h = w * 9 / 16 + 40
+        val x = screen.x + screen.width - w - 40; val y = screen.y + screen.height - h - 60
+        val place = "--window-position=$x,$y --window-size=$w,$h"
+        // Perfil propio del reproductor: así su ventana guarda tamaño y lugar sin tocar el Edge normal.
+        val profile = File(System.getenv("LOCALAPPDATA") ?: Config.dir.absolutePath, "VidaSaludable\\reproductor").absolutePath
         // La app corre como administrador: el video se abre como usuario normal.
         val cmd = File(Config.dir, "ver-video.cmd")
-        // El reproductor se coloca justo encima de la ventana de Crece TV, para que se sienta dentro del programa.
-        val place = if (area != null) "--window-position=${area.x},${area.y} --window-size=${area.width},${area.height}" else "--window-size=1100,680"
-        cmd.writeText("@start \"\" \"$edge\" --app=\"$url\" $place\r\n")
+        cmd.writeText("@start \"\" \"$edge\" --app=\"$url\" --user-data-dir=\"$profile\" --no-first-run $place\r\n")
         Win.run("runas", "/trustlevel:0x20000", "cmd /c ${cmd.absolutePath}", timeoutSec = 15)
     }
 
