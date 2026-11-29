@@ -27,7 +27,9 @@ fun main(args: Array<String>) {
         ServerSocket(PORT, 5, InetAddress.getLoopbackAddress())
     } catch (_: Exception) {
         if (!background) try {
-            Socket(InetAddress.getLoopbackAddress(), PORT).use { PrintWriter(it.getOutputStream(), true).println("mostrar") }
+            Socket(InetAddress.getLoopbackAddress(), PORT).use {
+                PrintWriter(it.getOutputStream(), true).println(if ("--crece" in args) "crece" else "mostrar")
+            }
         } catch (_: Exception) {}
         exitProcess(0)
     }
@@ -66,20 +68,25 @@ fun main(args: Array<String>) {
 
     SwingUtilities.invokeLater {
         val w = MainWindow(localDns)
+        val desk = DesktopWindow { w.showWindow() }
+        w.desktop = desk
         if (!Config.hasPin) {
             w.isVisible = true
             while (!Config.hasPin) Pin.create(w)
-        } else if (background && Config.launcherOnStart && ManagementUptime.justBooted()) {
-            w.showHome()
-        } else if (!background) {
-            w.showWindow()
         }
+        // El escritorio propio sale al encender (y si la app se reabre, vuelve a ponerse).
+        if (Config.launcherOnStart) desk.showDesktop()
+        if ("--crece" in args) CreceWindow.open()
+        else if (!background && Config.hasPin) w.showWindow()
         Tray.install { w.showWindow() }
         Thread({
             while (true) {
                 try {
                     lock.accept().use { s ->
-                        if (s.getInputStream().bufferedReader().readLine() == "mostrar") SwingUtilities.invokeLater { w.showWindow() }
+                        when (s.getInputStream().bufferedReader().readLine()) {
+                            "mostrar" -> SwingUtilities.invokeLater { w.showWindow() }
+                            "crece" -> CreceWindow.open()
+                        }
                     }
                 } catch (_: Exception) {}
             }
@@ -96,19 +103,4 @@ private fun uninstall(): Nothing {
     }.forEach { it.destroyForcibly() }
     Protection.remove()
     exitProcess(0)
-}
-
-/** ¿Se acaba de encender o iniciar sesión? (para no abrir la pantalla de inicio cada vez que Windows reabre la app). */
-private object ManagementUptime {
-    fun justBooted(): Boolean {
-        if (!Win.isWindows) return true
-        // Minutos desde que el usuario inició sesión (proceso explorer más antiguo).
-        val start = ProcessHandle.allProcesses()
-            .filter { p -> p.info().command().map { it.lowercase().endsWith("\\explorer.exe") }.orElse(false) }
-            .map { it.info().startInstant().orElse(null) }
-            .filter { it != null }
-            .min(Comparator.naturalOrder())
-            .orElse(null) ?: return true
-        return java.time.Duration.between(start, java.time.Instant.now()).toMinutes() < 5
-    }
 }

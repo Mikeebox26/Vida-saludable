@@ -30,6 +30,7 @@ Source: "build\jpackage\VidaSaludable\*"; DestDir: "{app}"; Flags: recursesubdir
 [Icons]
 Name: "{autoprograms}\Vida Saludable"; Filename: "{app}\VidaSaludable.exe"
 Name: "{autodesktop}\Vida Saludable"; Filename: "{app}\VidaSaludable.exe"
+Name: "{autoprograms}\Crece TV"; Filename: "{app}\VidaSaludable.exe"; Parameters: "--crece"
 
 [Run]
 Filename: "{app}\VidaSaludable.exe"; Description: "Abrir Vida Saludable y encender la protección"; Flags: nowait postinstall
