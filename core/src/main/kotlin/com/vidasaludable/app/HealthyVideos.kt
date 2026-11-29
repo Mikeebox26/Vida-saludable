@@ -32,11 +32,4 @@ object HealthyVideos {
         "TED en Español" to "Charlas que inspiran",
         "Aprendemos Juntos 2030" to "Entrevistas de vida y psicología",
     )
-
-    fun nextTopic(prefs: Prefs): String {
-        val list = prefs.wantTopics.sorted().ifEmpty { TOPICS }
-        val i = prefs.healthyIndex
-        prefs.healthyIndex = i + 1
-        return list[Math.floorMod(i, list.size)]
-    }
 }

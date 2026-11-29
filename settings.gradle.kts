@@ -6,4 +6,7 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "VidaSaludable"
-include(":app")
+// core: el "cerebro" compartido (Kotlin puro). app: Android. desktop: Windows.
+include(":core", ":desktop")
+// En la compilación de Windows no hace falta el SDK de Android.
+if (System.getenv("SOLO_COMPUTADOR") == null) include(":app")

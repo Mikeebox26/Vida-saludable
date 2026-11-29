@@ -36,6 +36,16 @@ Nada sale del teléfono hacia servidores propios. No hay cuentas ni analíticas.
 
 Las actualizaciones se instalan encima de la versión anterior, porque todas se firman con la misma llave (`keystore/debug.keystore`).
 
+## Instalar en el computador (Windows)
+
+1. En **Releases** descarga `VidaSaludable-Windows-0.2.N.exe` y ábrelo. Windows preguntará si permites cambios: responde **Sí** (hace falta una vez para proteger los navegadores y el DNS).
+2. Si Windows SmartScreen dice "Windows protegió su PC": **Más información** > **Ejecutar de todas formas** (pasa porque el instalador no está firmado con un certificado de pago).
+3. Al abrirse, crea el **PIN** (mejor si lo guarda otra persona).
+4. En la pestaña **Agenda**, pega la "Dirección secreta en formato iCal" de tu Google Calendar (calendar.google.com > Configuración > tu calendario > Integrar el calendario).
+5. En **Uso del tiempo**, pon límites a los programas que te quitan tiempo.
+
+Qué hace: filtro de adultos por DNS (mismo filtro del celular), Chrome/Brave/Edge/Firefox sin incógnito y con SafeSearch y YouTube restringido, cierra pestañas con títulos sexuales, límite diario por programa con modo investigación hasta medianoche, agenda a pantalla completa con voz y "Lo que sí quiero ver". Desinstalar pide el PIN. También hay un `.zip` portátil, pero el instalador es lo recomendado.
+
 ## Control total (opcional)
 
 Con Vida Saludable como *propietaria del dispositivo*, las apps bloqueadas quedan en gris con candado (como Bienestar digital), Chrome no deja abrir incógnito, la VPN no se puede quitar desde Ajustes y la app no se puede desinstalar. Se quita desde la app con el PIN.
@@ -61,4 +71,6 @@ La tarjeta **Actualizaciones** busca la última versión en Releases, la descarg
 
 ## Compilar
 
-GitHub Actions compila el APK en cada push (`.github/workflows/build-apk.yml`). En local: `./gradlew assembleDebug` con el SDK de Android instalado.
+GitHub Actions compila el APK y el instalador de Windows en cada push (`.github/workflows/build-apk.yml`). En local: `./gradlew assembleDebug` con el SDK de Android instalado; la versión de computador con `SOLO_COMPUTADOR=1 ./gradlew :desktop:run` (no necesita el SDK de Android).
+
+Módulos: `core` (el cerebro compartido: Blocklist, Dns, DnsFilter, ExplicitText, HealthyVideos, Shared), `app` (Android) y `desktop` (Windows).

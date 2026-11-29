@@ -6,6 +6,12 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 **Celular:** Oppo (ColorOS), Brave y Chrome. Sin computador vinculado al proyecto, pero Mateo ya usa ADB.
 **Última versión (2026-11-24):** v0.2.80 — https://github.com/Mikeebox26/Vida-saludable/releases
 
+## Versión de computador (Windows, 2026-11-29)
+- Módulos: `core` (Kotlin puro compartido: Blocklist, Dns, DnsFilter, ExplicitText, HealthyVideos, Shared con frases, PIN, tiempos de agenda), `app` (Android, usa core) y `desktop` (Windows, Swing + JNA, usa core). Cambiar algo en core cambia las dos apps.
+- CI: job `windows` (windows-latest) compila con `SOLO_COMPUTADOR=1`, empaqueta con jpackage (Java incluido) y crea instalador con Inno Setup (`desktop/instalador.iss`). La Release lleva APK + `VidaSaludable-Windows-<versión>.exe` + zip portátil.
+- Hace: DNS propio en 127.0.0.1:53 con DnsFilter (respaldo CleanBrowsing en el adaptador), políticas HKLM de Chrome/Brave/Edge/Firefox (sin incógnito/invitado/Tor, SafeSearch, YouTube estricto, sin DoH), cierra pestaña (Ctrl+W) si el título es sexual, uso por programa y límite diario (subir/quitar con PIN), modo investigación hasta medianoche (cierra programas que no son navegador/estudio/llamadas; WhatsApp bloqueado), pantalla gris con frase, agenda por enlace iCal secreto de Google Calendar con alarma a pantalla completa y voz de Windows, "Lo que sí quiero ver", PIN. Tarea programada (al iniciar sesión y cada minuto, con privilegios altos). Desinstalar pide PIN. Ajustes en C:\ProgramData\VidaSaludable.
+- Límites honestos: un administrador puede matar la app desde el Administrador de tareas (vuelve en 1 minuto; el DNS familiar y las políticas siguen puestas). No hay cuarentena de fotos de WhatsApp en PC, ni rutinas, ni compromiso de 30 días todavía. Sin firma de código: SmartScreen avisa la primera vez.
+
 ## Qué hace hoy
 - Inicio con tarjetas: Filtros, Uso del tiempo, Agenda con alarma.
 - Filtro DNS (VpnService solo DNS, upstream CleanBrowsing Family, SafeSearch/YouTube restringido; bloquea adultos, citas, préstamos, DoH). Solo se apaga con PIN.
