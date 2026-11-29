@@ -64,6 +64,7 @@ fun main(args: Array<String>) {
     History.start()
     Agenda.start()
     Updater.start()
+    Updater.reportPending(null, show = !background)
     // Con la sesión de Google iniciada, los ajustes se guardan solos cada hora.
     Thread({
         while (true) {
