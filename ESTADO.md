@@ -39,6 +39,13 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - **Ajustes** solo se abren desde el ícono de Vida Saludable (escritorio, bandeja o menú Inicio); tras instalar o actualizar arranca con `--fondo`.
 - **Esfera de IA** (AiOrb.kt, Ai.kt, Listen.kt): esfera animada abajo a la derecha; clic = conversación escrita, "Hablar en vivo" (o clic derecho) = escucha con el reconocimiento de voz de Windows en español, responde con voz y vuelve a escuchar hasta "adiós". Usa Claude (claude-opus-5-5, esfuerzo bajo) con el SDK oficial anthropic-java y las mismas herramientas del conector (Assistant.TOOLS). Necesita una clave de API de Anthropic (console.anthropic.com, pago por uso), guardada solo en el PC y no respaldada en Google. Sin herramientas para apagar filtros, subir límites, incógnito ni desinstalar.
 
+## Gemini saturado (2026-11-29)
+
+- Con v0.2.103 Gemini respondía "alta demanda" (503/429). Ahora `Gemini.generate` reintenta el modelo elegido,
+  luego prueba otros (Flash, Flash-Lite, 2.0) y, si todos están ocupados, espera 4 s y da otra vuelta. Si aun así
+  falla, el mensaje dice en español que Gemini está saturado (o que se acabó la cuota gratis). Al pegar la clave,
+  si Gemini está saturado la clave se guarda igual (Google la aceptó).
+
 ## Windows: mini reproductor, subtítulos abajo, inicio de sesión e IA probada (2026-11-29, pedido de Mateo)
 
 - **Crece TV**: al tocar un video, el video llena toda la ventana (sin lista ni "más videos"). Sin controles de YouTube:
