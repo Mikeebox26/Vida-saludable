@@ -49,6 +49,10 @@ object Theme {
     val GREEN_DARK: Color = if (dark) pal.accent else pal.dark
     val GREEN_LIGHT: Color = if (dark) mix(pal.main, Color(0x1B, 0x22, 0x2A), 0.72) else pal.light
     val MINT: Color = pal.accent
+    /** Tono oscuro del tema (igual en modo claro y oscuro): menú lateral, escritorio, alarmas. */
+    val DEEP: Color = pal.dark
+    val DEEPEST: Color = mix(pal.dark, Color.BLACK, 0.45)
+    val HOVER: Color = mix(pal.dark, pal.main, 0.35)
     val BG: Color = if (dark) Color(0x12, 0x17, 0x1D) else mix(pal.light, Color.WHITE, 0.45)
     val CARD: Color = if (dark) Color(0x1C, 0x23, 0x2B) else Color.WHITE
     val TEXT: Color = if (dark) Color(0xE6, 0xEC, 0xF1) else Color(0x1F, 0x2D, 0x27)

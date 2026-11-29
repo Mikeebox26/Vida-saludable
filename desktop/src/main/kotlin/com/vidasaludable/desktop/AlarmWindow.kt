@@ -33,7 +33,7 @@ object AlarmWindow {
         f.bounds = GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.bounds
 
         val panel = JPanel()
-        panel.background = Color(0x1F, 0x4E, 0x3D)
+        panel.background = Theme.DEEP
         panel.layout = BoxLayout(panel, BoxLayout.Y_AXIS)
         panel.border = BorderFactory.createEmptyBorder(100, 80, 80, 80)
         fun label(text: String, size: Float, color: Color = Color.WHITE) = JLabel(

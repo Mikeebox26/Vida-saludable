@@ -41,7 +41,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             val g2 = g.create() as Graphics2D
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
             if (Player.playing && !Player.floating) { g2.color = Color.BLACK; g2.fillRect(0, 0, width, height); g2.dispose(); return }
-            g2.paint = java.awt.GradientPaint(0f, 0f, Theme.GREEN, width.toFloat(), height.toFloat(), Theme.PURPLE)
+            g2.paint = java.awt.GradientPaint(0f, 0f, Theme.GREEN, width.toFloat(), height.toFloat(), Theme.DEEP)
             g2.fillRoundRect(0, 0, width, height, 22, 22)
             g2.color = Color(255, 255, 255, 22)
             g2.fillOval(width - height / 2, -height / 4, height, height)
@@ -51,7 +51,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             val t = if (Player.floating) "El video está en la ventana emergente" else "Elige un video"
             g2.drawString(t, (width - g2.fontMetrics.stringWidth(t)) / 2, height / 2 + 26)
             g2.font = Theme.font(13.5f); g2.color = Color(255, 255, 255, 200)
-            val t2 = if (Player.floating) "Para traerlo aquí, toca el botón de volver en el mini reproductor." else "Se verá en grande, con subtítulos debajo si los quieres."
+            val t2 = if (Player.floating) "Para traerlo aquí, toca el botón de volver en el mini reproductor." else "Se verá aquí; luego puedes ponerlo en pantalla completa o en ventana emergente."
             g2.drawString(t2, (width - g2.fontMetrics.stringWidth(t2)) / 2, height / 2 + 50)
             g2.dispose()
         }
@@ -80,11 +80,11 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         border = BorderFactory.createEmptyBorder(20, 24, 20, 24)
 
         head = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        val banner = Theme.Banner(BorderLayout(), Theme.PURPLE, Color(0x2A, 0x6F, 0x97)).apply { alignmentX = 0f }
+        val banner = Theme.Banner(BorderLayout()).apply { alignmentX = 0f }
         val bText = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         bText.add(Theme.label("Crece TV", 26f, Color.WHITE, bold = true, icon = Ico.Kind.LEAF))
         bText.add(Theme.gap(4))
-        bText.add(Theme.label("Videos de tus temas para limpiar tu algoritmo: sin Shorts, sin contenido sexual y en modo restringido.", 14f, Color(0xE8, 0xE0, 0xFF)))
+        bText.add(Theme.label("Videos de tus temas para limpiar tu algoritmo: sin Shorts, sin contenido sexual y en modo restringido.", 14f, Color(255, 255, 255, 225)))
         banner.add(bText, BorderLayout.CENTER)
         head.add(banner)
         head.add(Theme.gap(12))
@@ -124,6 +124,9 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         add(body, BorderLayout.CENTER)
 
         Player.stage = videoArea
+        // El marco nativo donde va la ventana del video (recorta la barra de título de Edge).
+        Player.embedHost.isVisible = false
+        videoArea.add(Player.embedHost, BorderLayout.CENTER)
         Player.onChange = { SwingUtilities.invokeLater { refreshPlayer() } }
         videoArea.addComponentListener(object : java.awt.event.ComponentAdapter() {
             override fun componentResized(e: java.awt.event.ComponentEvent) = Player.place()
@@ -209,7 +212,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
     private fun play(v: YouTube.Video) = YouTube.play(v, shown.toList())
 
     private fun refreshPlayer() {
-        val full = Player.playing && !Player.floating
+        val full = Player.playing && !Player.floating && Player.expanded
         head.isVisible = !full
         list.isVisible = !full
         border = if (full) BorderFactory.createEmptyBorder() else BorderFactory.createEmptyBorder(20, 24, 20, 24)

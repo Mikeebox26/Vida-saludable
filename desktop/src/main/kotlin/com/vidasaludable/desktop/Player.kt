@@ -32,6 +32,9 @@ object Player {
     @Volatile private var seq = 0
     @Volatile var floating = false
         private set
+    /** El video ocupa toda la ventana de Crece TV (si no, se ve en el panel de la derecha, junto a la lista). */
+    @Volatile var expanded = false
+        private set
 
     /** La ventana de Crece TV la pone: dónde va el video dentro de la app. */
     @Volatile var stage: Component? = null
@@ -74,12 +77,13 @@ object Player {
                     type = "application/json; charset=utf-8"
                     val v = current
                     val i = list.indexOfFirst { it.id == v?.id }
-                    Json.write(mapOf("seq" to seq, "id" to v?.id.orEmpty(), "title" to v?.title.orEmpty(), "flotante" to floating,
+                    Json.write(mapOf("seq" to seq, "id" to v?.id.orEmpty(), "title" to v?.title.orEmpty(), "flotante" to floating, "grande" to expanded,
                         "subs" to Config.subtitles, "subsInVideo" to subsInVideo, "prev" to (i > 0), "next" to (i >= 0 && i < list.size - 1)))
                 }
                 "/t" -> {
                     q["t"]?.toDoubleOrNull()?.let { timeMs = (it * 1000).toLong(); timeAt = System.currentTimeMillis() }
                     paused = q["p"] == "1"
+                    frameSize(q["cap"]?.toDoubleOrNull(), q["side"]?.toDoubleOrNull())
                     if (q["fin"] == "1") SwingUtilities.invokeLater { step(1) }
                     "ok"
                 }
@@ -88,6 +92,7 @@ object Player {
                     "ok"
                 }
                 "/flotante" -> { SwingUtilities.invokeLater { setFloating(!floating) }; "ok" }
+                "/grande" -> { SwingUtilities.invokeLater { expanded = !expanded; seq++; onChange?.invoke() }; "ok" }
                 "/volver" -> { SwingUtilities.invokeLater { if (floating) backToApp() else back() }; "ok" }
                 "/siguiente" -> { SwingUtilities.invokeLater { step(1) }; "ok" }
                 "/anterior" -> { SwingUtilities.invokeLater { step(-1) }; "ok" }
@@ -122,10 +127,7 @@ object Player {
         onChange?.invoke()
         SubtitleBar.update()
         val h = hwnd
-        if (h != null && Win.isWindows && User32.INSTANCE.IsWindow(h)) {
-            if (floating) User32.INSTANCE.ShowWindow(h, WinUser.SW_SHOW) else SwingUtilities.invokeLater { place() }
-            return
-        }
+        if (h != null && Win.isWindows && User32.INSTANCE.IsWindow(h)) { place(); return }
         val edge = edge()
         if (!Win.isWindows || edge == null) { Win.openUrl(url); return }
         val profile = File(System.getenv("LOCALAPPDATA") ?: Config.dir.absolutePath, "VidaSaludable\\reproductor").absolutePath
@@ -160,17 +162,19 @@ object Player {
         }, "subtitulos").apply { isDaemon = true; start() }
     }
 
-    /** "Volver" dentro de la app: se quita el video y se ven otra vez los resultados (la ventana queda lista). */
+    /** "Volver" dentro de la app: de pantalla completa al panel; desde el panel se cierra el video (la ventana queda lista). */
     fun back() {
+        if (expanded) { expanded = false; seq++; onChange?.invoke(); return }
         current = null; seq++
         cues = null; cuesFor = ""
-        hwnd?.let { if (Win.isWindows && !floating) User32.INSTANCE.ShowWindow(it, WinUser.SW_HIDE) }
+        place()
         onChange?.invoke()
         SubtitleBar.update()
     }
 
     /** Desde la ventana emergente: el video vuelve a la ventana de Crece TV. */
     private fun backToApp() {
+        expanded = false
         CreceWindow.open()
         SwingUtilities.invokeLater { setFloating(false) }
     }
@@ -181,6 +185,8 @@ object Player {
         cues = null; cuesFor = ""
         hwnd?.let { if (Win.isWindows) User32.INSTANCE.PostMessage(it, WinUser.WM_CLOSE, null, null) }
         hwnd = null; floating = false
+        keepOnTop?.stop()
+        place()
         onChange?.invoke()
         SubtitleBar.update()
     }
@@ -216,95 +222,145 @@ object Player {
     private const val WS_VISIBLE = 0x10000000
     private val TOPMOST = WinDef.HWND(Pointer.createConstant(-1))
 
+    /*
+     * Edge dibuja su propia barra de título ("Crece TV" con minimizar, maximizar y cerrar) aunque se le quiten los
+     * estilos de Windows. Por eso la ventana de Edge se mete dentro de un "marco" propio (un Canvas con ventana
+     * nativa) y se corre hacia arriba justo lo que mide esa barra: el marco la recorta y solo se ve el video.
+     * La página avisa cuánto mide la barra (outerHeight − innerHeight).
+     */
+    @Volatile private var capDip = 33.0
+    @Volatile private var sideDip = 0.0
+
+    /** Marco dentro de Crece TV (el panel del video). */
+    val embedHost: java.awt.Canvas = java.awt.Canvas().apply { background = java.awt.Color.BLACK }
+    /** Marco del mini reproductor: una ventana sin bordes, siempre encima. */
+    private val floatHost = java.awt.Canvas().apply { background = java.awt.Color.BLACK }
+    private var floatWin: javax.swing.JWindow? = null
     private var keepOnTop: javax.swing.Timer? = null
+
+    init {
+        val refit = object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent) = fit()
+            override fun componentShown(e: java.awt.event.ComponentEvent) = fit()
+        }
+        embedHost.addComponentListener(refit)
+        floatHost.addComponentListener(refit)
+    }
+
+    private fun scale() = GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.defaultTransform.scaleX
+
+    private fun floatWindow(): javax.swing.JWindow = floatWin ?: javax.swing.JWindow().also { w ->
+        w.isAlwaysOnTop = true
+        w.type = java.awt.Window.Type.UTILITY
+        w.background = java.awt.Color.BLACK
+        w.contentPane.layout = java.awt.BorderLayout()
+        w.contentPane.add(floatHost, java.awt.BorderLayout.CENTER)
+        val r = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+        // Por defecto: pequeña, en la esquina de abajo a la derecha, justo encima de la barra de tareas (como pidió Mateo).
+        val ww = 340; val hh = ww * 9 / 16
+        w.setBounds(r.x + r.width - ww - 12, r.y + r.height - hh - 8, ww, hh)
+        floatWin = w
+    }
+
+    /** Muestra el marco que toca (o ninguno) y mete ahí la ventana de Edge. */
+    private fun syncHosts() {
+        val on = current != null
+        embedHost.isVisible = on && !floating
+        if (floating && on) {
+            val w = floatWindow()
+            if (!w.isVisible) w.isVisible = true
+            w.isAlwaysOnTop = true
+        } else floatWin?.isVisible = false
+        SwingUtilities.invokeLater { attach() }
+    }
+
+    /** Mete la ventana de Edge en el marco actual (como ventana hija, sin estilos de ventana propia). */
+    private fun attach() {
+        if (!Win.isWindows) return
+        val h = hwnd ?: return
+        val u = User32.INSTANCE
+        if (!u.IsWindow(h)) { hwnd = null; return }
+        val host = if (floating) floatHost else embedHost
+        if (!host.isDisplayable || !host.isShowing) return
+        val ph = WinDef.HWND(Native.getComponentPointer(host) ?: return)
+        val style = u.GetWindowLong(h, WinUser.GWL_STYLE)
+        val want = (style and WS_OVERLAPPEDWINDOW.inv() and WS_POPUP.inv()) or WS_CHILD or WS_VISIBLE
+        if (style != want) u.SetWindowLong(h, WinUser.GWL_STYLE, want)
+        if (u.GetParent(h) != ph) u.SetParent(h, ph)
+        fit()
+    }
+
+    /** Ajusta Edge al marco, corrida hacia arriba para que la barra de título quede fuera (recortada). */
+    private fun fit() {
+        if (!Win.isWindows) return
+        val h = hwnd ?: return
+        val host = if (floating) floatHost else embedHost
+        if (!host.isShowing) return
+        val sc = scale()
+        val top = (capDip * sc).toInt(); val side = (sideDip * sc).toInt()
+        User32.INSTANCE.SetWindowPos(h, null, -side, -top, (host.width * sc).toInt() + 2 * side, (host.height * sc).toInt() + top + side,
+            0x0004 /* NOZORDER */ or 0x0040 /* SHOWWINDOW */ or 0x0020 /* FRAMECHANGED */)
+    }
+
+    /** La página dice cuánto mide la barra de Edge (en puntos); si cambió, se vuelve a ajustar. */
+    private fun frameSize(top: Double?, side: Double?) {
+        if (top == null || side == null || top < 0 || top > 120 || side < 0 || side > 20) return
+        if (Math.abs(top - capDip) < 0.5 && Math.abs(side - sideDip) < 0.5) return
+        capDip = top; sideDip = side
+        SwingUtilities.invokeLater { fit() }
+    }
 
     /** Dentro de la app (false) o mini reproductor encima de todo, sin barra de título (true). */
     fun setFloating(on: Boolean, force: Boolean = false) {
         if (!Win.isWindows) return
         val h = hwnd ?: return
-        val u = User32.INSTANCE
-        if (!u.IsWindow(h)) { hwnd = null; current = null; floating = false; onChange?.invoke(); SubtitleBar.update(); return }
+        if (!User32.INSTANCE.IsWindow(h)) { hwnd = null; current = null; floating = false; onChange?.invoke(); syncHosts(); SubtitleBar.update(); return }
         if (on == floating && !force) return
+        if (!on && !embedHost.isDisplayable) { floating = true; syncHosts(); return }
         floating = on
         seq++
-        val style = u.GetWindowLong(h, WinUser.GWL_STYLE)
+        syncHosts()
+        keepOnTop?.stop()
         if (on) {
-            u.SetParent(h, null)
-            // Sin barra de título ni bordes: solo el video. Se mueve arrastrándolo y se agranda con la esquina.
-            u.SetWindowLong(h, WinUser.GWL_STYLE, (style and WS_CHILD.inv() and WS_OVERLAPPEDWINDOW.inv()) or WS_POPUP or WS_VISIBLE)
-            val r = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
-            val sc = scale()
-            val w = (minOf(560, r.width / 3 + 80) * sc).toInt(); val hh = w * 9 / 16
-            val x = ((r.x + r.width) * sc).toInt() - w - (24 * sc).toInt()
-            val y = ((r.y + r.height) * sc).toInt() - hh - ((24 + SubtitleBar.HEIGHT) * sc).toInt()
-            u.SetWindowPos(h, TOPMOST, x, y, w, hh, 0x0040 /* SHOWWINDOW */ or 0x0020 /* FRAMECHANGED */)
             // Siempre encima: se vuelve a poner arriba por si otro programa se puso encima.
-            keepOnTop?.stop()
             keepOnTop = javax.swing.Timer(1500) {
-                val hw = hwnd
-                if (!floating || hw == null || !u.IsWindow(hw)) { (it.source as javax.swing.Timer).stop(); return@Timer }
-                u.SetWindowPos(hw, TOPMOST, 0, 0, 0, 0, 0x0001 /* NOSIZE */ or 0x0002 /* NOMOVE */ or 0x0010 /* NOACTIVATE */)
+                val w = floatWin
+                if (!floating || w == null || !w.isVisible) { (it.source as javax.swing.Timer).stop(); return@Timer }
+                w.isAlwaysOnTop = true
+                Native.getComponentPointer(w)?.let { p ->
+                    User32.INSTANCE.SetWindowPos(WinDef.HWND(p), TOPMOST, 0, 0, 0, 0, 0x0001 /* NOSIZE */ or 0x0002 /* NOMOVE */ or 0x0010 /* NOACTIVATE */)
+                }
                 SubtitleBar.update()
             }.apply { start() }
-        } else {
-            keepOnTop?.stop()
-            val parent = stage?.let { SwingUtilities.getWindowAncestor(it) }
-            if (parent == null || !parent.isDisplayable) { setFloating(true, force = true); return }
-            val ph = WinDef.HWND(Native.getComponentPointer(parent))
-            u.SetWindowLong(h, WinUser.GWL_STYLE, (style and WS_OVERLAPPEDWINDOW.inv() and WS_POPUP.inv()) or WS_CHILD or WS_VISIBLE)
-            u.SetParent(h, ph)
-            place()
         }
         onChange?.invoke()
         SubtitleBar.update()
     }
 
-    private fun scale() = GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration.defaultTransform.scaleX
+    // Arrastrar el mini reproductor: la página manda cuánto se movió el ratón desde que se apretó (en píxeles reales).
+    @Volatile private var dragFrom: java.awt.Rectangle? = null
 
-    // Arrastrar el mini reproductor: la página manda cuánto se movió el ratón desde que se apretó.
-    private var dragFrom: WinDef.RECT? = null
-
-    private fun move(q: Map<String, String>) {
-        if (!Win.isWindows || !floating) return
-        val h = hwnd ?: return
-        val u = User32.INSTANCE
-        if (q["s"] == "1") { dragFrom = WinDef.RECT().also { u.GetWindowRect(h, it) }; return }
-        val r = dragFrom ?: return
-        val dx = q["dx"]?.toDoubleOrNull()?.toInt() ?: 0
-        val dy = q["dy"]?.toDoubleOrNull()?.toInt() ?: 0
+    private fun move(q: Map<String, String>) = SwingUtilities.invokeLater {
+        val w = floatWin
+        if (!floating || w == null) return@invokeLater
+        if (q["s"] == "1") { dragFrom = w.bounds; return@invokeLater }
+        val r = dragFrom ?: return@invokeLater
+        val sc = scale()
+        val dx = ((q["dx"]?.toDoubleOrNull() ?: 0.0) / sc).toInt()
+        val dy = ((q["dy"]?.toDoubleOrNull() ?: 0.0) / sc).toInt()
         if (q["tam"] == "1") {
             // Agrandar con la esquina, siempre en 16:9.
-            val w = (r.right - r.left + dx).coerceIn((320 * scale()).toInt(), (1600 * scale()).toInt())
-            u.SetWindowPos(h, TOPMOST, 0, 0, w, w * 9 / 16, 0x0002 /* NOMOVE */ or 0x0010 /* NOACTIVATE */)
-        } else {
-            u.SetWindowPos(h, TOPMOST, r.left + dx, r.top + dy, 0, 0, 0x0001 /* NOSIZE */ or 0x0010 /* NOACTIVATE */)
-        }
+            val ww = (r.width + dx).coerceIn(320, 1600)
+            w.setSize(ww, ww * 9 / 16)
+        } else w.setLocation(r.x + dx, r.y + dy)
         SubtitleBar.update()
     }
 
-    /** Ajusta el reproductor al lugar que le corresponde dentro de la ventana de Crece TV. */
-    fun place() {
-        if (!Win.isWindows || floating) return
-        val h = hwnd ?: return
-        val st = stage ?: return
-        val win = SwingUtilities.getWindowAncestor(st) ?: return
-        if (!st.isShowing || current == null) { User32.INSTANCE.ShowWindow(h, WinUser.SW_HIDE); return }
-        val p = SwingUtilities.convertPoint(st, 0, 0, win)
-        val sc = win.graphicsConfiguration.defaultTransform.scaleX
-        val x = ((p.x - win.insets.left) * sc).toInt(); val y = ((p.y - win.insets.top) * sc).toInt()
-        User32.INSTANCE.SetWindowPos(h, null, x, y, (st.width * sc).toInt(), (st.height * sc).toInt(),
-            0x0004 /* NOZORDER */ or 0x0040 /* SHOWWINDOW */ or 0x0020 /* FRAMECHANGED */)
-    }
+    /** Lo llama Crece TV cuando cambia de tamaño o de modo. */
+    fun place() = SwingUtilities.invokeLater { syncHosts() }
 
-    /** Dónde está el mini reproductor en la pantalla (en puntos de Java), o null si no está flotando. */
-    fun floatingBounds(): java.awt.Rectangle? {
-        if (!Win.isWindows || !floating) return null
-        val h = hwnd ?: return null
-        val r = WinDef.RECT()
-        if (!User32.INSTANCE.GetWindowRect(h, r)) return null
-        val sc = scale()
-        return java.awt.Rectangle((r.left / sc).toInt(), (r.top / sc).toInt(), ((r.right - r.left) / sc).toInt(), ((r.bottom - r.top) / sc).toInt())
-    }
+    /** Dónde está el mini reproductor en la pantalla, o null si no está flotando. */
+    fun floatingBounds(): java.awt.Rectangle? = floatWin?.takeIf { floating && it.isVisible }?.bounds
 
     // ---------- Página ----------
 
@@ -331,7 +387,7 @@ object Player {
   .b.big{width:68px;height:68px}
   .b.big svg{width:38px;height:38px}
   .b.off{opacity:.3;pointer-events:none!important}
-  #back{top:12px;left:12px} #pop{top:12px;right:12px} #cc{top:12px;right:64px}
+  #back{top:12px;left:12px} #pop{top:12px;right:12px} #full{top:12px;right:64px} #cc{top:12px;right:116px}
   #mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;gap:28px;align-items:center}
   #mid .b{position:static}
   #bar{position:absolute;left:16px;right:16px;bottom:14px;height:5px;background:rgba(255,255,255,.3);border-radius:3px;cursor:pointer}
@@ -339,7 +395,7 @@ object Player {
   #grip{position:absolute;right:0;bottom:0;width:22px;height:22px;cursor:nwse-resize;display:none}
   #grip svg{width:22px;height:22px;fill:rgba(255,255,255,.7)}
   #cclabel{position:absolute;top:58px;right:52px;font-size:12px;background:rgba(0,0,0,.6);padding:3px 8px;border-radius:6px;display:none}
-  body.mini #cc,body.mini #pop,body.mini #bar{display:none}
+  body.mini #cc,body.mini #pop,body.mini #bar,body.mini #full{display:none}
   body.mini #grip{display:block}
   body.mini .b{width:38px;height:38px} body.mini .b svg{width:21px;height:21px}
   body.mini .b.big{width:54px;height:54px} body.mini .b.big svg{width:30px;height:30px}
@@ -353,6 +409,7 @@ object Player {
   <div class="shade top"></div><div class="shade bottom"></div>
   <button class="b" id="back" title="Volver"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button>
   <button class="b" id="cc" title="Subtítulos"><svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1z"/></svg></button>
+  <button class="b" id="full" title="Pantalla completa"><svg viewBox="0 0 24 24"><path id="fulli" d="M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/></svg></button>
   <button class="b" id="pop" title="Ventana emergente"><svg viewBox="0 0 24 24"><path d="M19 7h-8v6h8zm2-4H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H3V5h18z"/></svg></button>
   <div id="mid">
     <button class="b" id="prev" title="Anterior"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
@@ -385,12 +442,15 @@ object Player {
     q('paused').style.display = (s === 2) ? 'flex' : 'none';
     if (s === 0) fetch('/t?fin=1&p=1').catch(function(){});
   }
-  function onYouTubeIframeAPIReady(){ poll(); tick(); }
+  function onYouTubeIframeAPIReady(){ poll(); }
+  tick();
   function poll(){
     fetch('/estado').then(function(r){ return r.json(); }).then(function(s){
       mini = s.flotante; document.body.classList.toggle('mini', mini);
-      q('back').title = mini ? 'Volver a la app' : 'Volver a los videos';
-      q('back').innerHTML = mini ? '<svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H5V8h14v10h-4v2h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-7 6-4 4h3v6h2v-6h3z"/></svg>'
+      q('back').title = mini ? 'Volver a la app' : (s.grande ? 'Salir de pantalla completa' : 'Cerrar video');
+      q('fulli').setAttribute('d', s.grande ? 'M5 16h3v3h2v-5H5zm3-8H5v2h5V5H8zm6 11h2v-3h3v-2h-5zm2-11V5h-2v5h5V8z' : 'M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z');
+      q('full').title = s.grande ? 'Salir de pantalla completa' : 'Pantalla completa';
+      q('back').innerHTML = (!mini && !s.grande) ? '<svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>' : mini ? '<svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H5V8h14v10h-4v2h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-7 6-4 4h3v6h2v-6h3z"/></svg>'
                                  : '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>';
       q('prev').classList.toggle('off', !s.prev); q('next').classList.toggle('off', !s.next);
       q('pt').textContent = s.title || '';
@@ -416,10 +476,16 @@ object Player {
       if (player && player.getCurrentTime) {
         var t = player.getCurrentTime(), d = player.getDuration() || 0, st = player.getPlayerState();
         q('fill').style.width = d ? (100 * t / d) + '%' : '0';
-        fetch('/t?t=' + t.toFixed(2) + '&p=' + ((st === 1 || st === 3) ? 0 : 1)).catch(function(){});
-      }
+        fetch('/t?t=' + t.toFixed(2) + '&p=' + ((st === 1 || st === 3) ? 0 : 1) + frame()).catch(function(){});
+      } else fetch('/t?p=1' + frame()).catch(function(){});
     } catch(x){}
     setTimeout(tick, 400);
+  }
+  // Cuánto mide la barra de título de Edge, para que la app la esconda.
+  function frame(){
+    var side = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
+    var top = Math.max(0, window.outerHeight - window.innerHeight - side);
+    return '&cap=' + top.toFixed(1) + '&side=' + side.toFixed(1);
   }
   function show(){ q('ui').classList.add('on'); clearTimeout(hideT); hideT = setTimeout(function(){ q('ui').classList.remove('on'); }, 2600); }
   document.addEventListener('mousemove', show);
@@ -430,6 +496,8 @@ object Player {
   q('next').onclick = function(){ fetch('/siguiente'); };
   q('back').onclick = function(){ fetch('/volver'); };
   q('pop').onclick = function(){ fetch('/flotante'); };
+  q('full').onclick = function(){ fetch('/grande'); };
+  q('cover').addEventListener('dblclick', function(){ if (!mini) fetch('/grande'); });
   q('cc').onclick = function(){
     var nx = lang === '' ? 'es' : (lang === 'es' ? 'en' : '');
     fetch('/subs?l=' + nx);
