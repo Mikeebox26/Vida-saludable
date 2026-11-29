@@ -56,6 +56,7 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         val bar = JPanel(FlowLayout(FlowLayout.LEFT, 8, 0)).apply { isOpaque = false; alignmentX = 0f }
         bar.add(search)
         bar.add(Theme.button("Buscar") { run(search.text) })
+        bar.add(Theme.button("🏠 Para ti", Theme.Kind.SOFT) { search.text = ""; showIntro() })
         bar.add(longOnly)
         search.addActionListener { run(search.text) }
         head.add(bar)
@@ -109,34 +110,48 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         font = Theme.font(12.5f, bold = true); margin = java.awt.Insets(5, 12, 5, 12)
     }
 
+    /** Portada "Para ti": al abrir, videos de tus temas mezclados, como la página de inicio pero sana. */
     private fun showIntro() {
-        results.removeAll()
-        status.text = if (YouTube.canSearch) "Escribe qué quieres aprender o toca uno de tus temas."
-        else "Para buscar, inicia sesión con Google en \"Cuenta y PIN\". Mientras tanto, toca un tema o un canal y se abrirá con búsqueda segura."
-        results.revalidate(); results.repaint()
+        val topics = Config.wantTopics.toList().ifEmpty { HealthyVideos.TOPICS }.shuffled().take(3)
+        load("Para ti · ${topics.joinToString(", ")}", "Cargando videos para ti…") {
+            val lists = topics.map { t -> try { YouTube.search(t, longOnly.isSelected).take(8) } catch (e: Exception) { if (t == topics.last()) throw e; emptyList() } }
+            val mixed = mutableListOf<YouTube.Video>()
+            for (i in 0 until 8) lists.forEach { l -> l.getOrNull(i)?.let { mixed += it } }
+            mixed.distinctBy { it.id }
+        }
     }
 
     fun searchFor(q: String) { search.text = q; run(q) }
 
     private fun run(query: String) {
         val q = query.trim()
-        if (q.isEmpty()) return
-        if (!YouTube.canSearch) {
-            Win.openUrl("https://www.youtube.com/results?search_query=" + java.net.URLEncoder.encode(q, "UTF-8") + "&sp=EgIYAw%253D%253D")
-            return
-        }
-        status.text = "Buscando “$q”…"
+        if (q.isEmpty()) { showIntro(); return }
+        load("Resultados para “$q”", "Buscando “$q”…") { YouTube.search(q, longOnly.isSelected) }
+    }
+
+    private var loadId = 0
+
+    private fun load(title: String, waiting: String, fetch: () -> List<YouTube.Video>) {
+        val id = ++loadId
+        status.text = waiting
         results.removeAll(); results.revalidate(); results.repaint()
         Thread {
-            val list = try { Result.success(YouTube.search(q, longOnly.isSelected)) } catch (e: Exception) { Result.failure(e) }
+            val list = try { Result.success(fetch()) } catch (e: Exception) { Result.failure(e) }
             SwingUtilities.invokeLater {
+                if (id != loadId) return@invokeLater
                 list.onSuccess { videos ->
-                    status.text = if (videos.isEmpty()) "No encontré videos sanos para “$q”." else "${videos.size} videos para “$q”"
+                    status.text = if (videos.isEmpty()) "No encontré videos sanos aquí. Prueba otro tema." else title
                     videos.forEach { results.add(VideoCard(it)) }
-                }.onFailure { status.text = "No se pudo buscar: ${it.message}" }
+                }.onFailure { status.text = "No se pudo cargar (¿hay internet?): ${it.message}" }
                 results.revalidate(); results.repaint()
             }
-        }.start()
+        }.apply { isDaemon = true }.start()
+    }
+
+    /** El reproductor se abre encima de la ventana de Crece TV. */
+    private fun play(v: YouTube.Video) {
+        val w = SwingUtilities.getWindowAncestor(this)
+        YouTube.play(v, w?.bounds)
     }
 
     /** Tarjeta de un video: miniatura, título, canal y botones. */
@@ -153,13 +168,19 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
                     val img = image
                     if (img != null) g2.drawImage(img, 0, 0, width, height, null)
                     else { g2.color = Theme.GREEN_LIGHT; g2.fillRect(0, 0, width, height) }
+                    if (v.length.isNotBlank()) {
+                        g2.font = Theme.font(11.5f, bold = true)
+                        val tw = g2.fontMetrics.stringWidth(v.length)
+                        g2.color = Color(0, 0, 0, 190); g2.fillRoundRect(width - tw - 14, height - 24, tw + 10, 18, 6, 6)
+                        g2.color = Color.WHITE; g2.drawString(v.length, width - tw - 9, height - 10)
+                    }
                     g2.color = Color(0, 0, 0, 120); g2.fillOval(width / 2 - 22, height / 2 - 22, 44, 44)
                     g2.color = Color.WHITE
                     g2.fillPolygon(intArrayOf(width / 2 - 7, width / 2 - 7, width / 2 + 11), intArrayOf(height / 2 - 11, height / 2 + 11, height / 2), 3)
                     g2.dispose()
                 }
             }.apply { preferredSize = Dimension(220, 124); cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) }
-            thumb.addMouseListener(object : MouseAdapter() { override fun mouseClicked(e: MouseEvent) = YouTube.play(v) })
+            thumb.addMouseListener(object : MouseAdapter() { override fun mouseClicked(e: MouseEvent) = play(v) })
             add(thumb, BorderLayout.NORTH)
             val info = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS) }
             info.add(JLabel("<html><div style='width:190px'><b>" + esc(v.title) + "</b></div></html>").apply {
@@ -167,9 +188,10 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
             })
             info.add(Theme.gap(4))
             info.add(Theme.label(v.channel, 12f, Theme.MUTED))
+            if (v.views.isNotBlank()) info.add(Theme.label(v.views, 11.5f, Theme.MUTED))
             add(info, BorderLayout.CENTER)
             val buttons = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply { isOpaque = false }
-            buttons.add(chip("▶ Ver", Theme.Kind.PRIMARY) { YouTube.play(v) })
+            buttons.add(chip("▶ Ver", Theme.Kind.PRIMARY) { play(v) })
             buttons.add(chip("★ Canal", Theme.Kind.SOFT) {
                 Config.favChannels = Config.favChannels + v.channel; fillChips()
             })

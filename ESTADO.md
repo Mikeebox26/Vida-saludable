@@ -32,6 +32,11 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Herramientas: estado, listar/abrir programas, agenda, buscar en Crece TV, abrir ventanas, uso del tiempo, poner límite (solo igual o más bajo), modo investigación, agregar tema o palabra prohibida, decir en voz alta, alarma de prueba.
 - Límite a propósito: Claude NO puede apagar la protección, subir/quitar límites, habilitar incógnito ni desinstalar (no existen esas herramientas; siguen con PIN).
 
+## Crece TV sin cuenta y con portada (2026-11-29)
+- Antes, sin sesión de Google, Crece TV no mostraba videos (solo texto). Ahora busca con el buscador público de YouTube (youtubei/v1/search) en modo restringido (cookie PREF f2=8000000 y el DNS a restrict.youtube.com), sin cuenta; la API oficial queda de respaldo.
+- Al abrir muestra la portada "Para ti" con videos mezclados de 3 temas; tarjetas con duración y vistas; nunca Shorts (menos de 3 min) ni títulos sexuales.
+- El video se abre con el reproductor incrustado de YouTube (Edge en modo app) colocado encima de la ventana de Crece TV. Límite: YouTube puede mostrar algún anuncio dentro del reproductor; la app no bloquea anuncios (función quitada a pedido).
+
 ## Qué hace hoy
 - Inicio con tarjetas: Filtros, Uso del tiempo, Agenda con alarma.
 - Filtro DNS (VpnService solo DNS, upstream CleanBrowsing Family, SafeSearch/YouTube restringido; bloquea adultos, citas, préstamos, DoH). Solo se apaga con PIN.
