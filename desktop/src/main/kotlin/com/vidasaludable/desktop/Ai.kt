@@ -71,7 +71,7 @@ object Ai {
 
         /** Envía lo que dijo la persona y devuelve la respuesta final de Claude (usando herramientas si hace falta). */
         fun send(text: String, onTool: (String) -> Unit = {}): String {
-            history += MessageParam.builder().role(MessageParam.Role.USER).content(text).build()
+            history += MessageParam.ofUser(text)
             repeat(8) {
                 val b = MessageCreateParams.builder()
                     .model(MODEL)
@@ -103,7 +103,7 @@ object Ai {
 
     /** Las entradas de la herramienta como texto simple (Assistant.call recibe texto). */
     private fun toArgs(v: JsonValue): Map<String, String> {
-        val parsed = Json.parse(com.anthropic.core.ObjectMappers.jsonMapper().writeValueAsString(v)) as? Map<*, *> ?: return emptyMap()
+        val parsed = try { v.convert(Map::class.java) } catch (_: Exception) { null } ?: return emptyMap()
         return parsed.entries.associate { (k, x) ->
             k.toString() to when (x) {
                 is Number -> if (x.toDouble() == Math.floor(x.toDouble())) x.toLong().toString() else x.toString()

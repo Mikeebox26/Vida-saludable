@@ -158,7 +158,8 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         try {
             val u = User32.INSTANCE
             val me = WinDef.HWND(Native.getComponentPointer(this))
-            if (u.IsIconic(me) || !u.IsWindowVisible(me)) {
+            if ((extendedState and ICONIFIED) != 0 || !u.IsWindowVisible(me)) {
+                extendedState = NORMAL
                 u.ShowWindow(me, WinUser.SW_SHOWNOACTIVATE)
                 sendToBack()
                 return
