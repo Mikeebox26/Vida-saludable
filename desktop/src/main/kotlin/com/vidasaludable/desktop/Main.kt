@@ -20,6 +20,11 @@ fun main(args: Array<String>) {
     Theme.install()
     val background = "--fondo" in args
 
+    // Conector para Claude de escritorio: habla por stdio y no abre ventanas.
+    if ("--mcp" in args || System.getProperty("jpackage.app-path")?.lowercase()?.endsWith("vidasaludable-claude.exe") == true) {
+        McpServer.run(); exitProcess(0)
+    }
+
     if ("--desinstalar" in args) uninstall()
 
     // Una sola copia: si ya está abierta, se le pide que muestre su ventana.
@@ -70,6 +75,8 @@ fun main(args: Array<String>) {
         val w = MainWindow(localDns)
         val desk = DesktopWindow { w.showWindow() }
         w.desktop = desk
+        UiHooks.openSettings = { SwingUtilities.invokeLater { w.showWindow() } }
+        UiHooks.showDesktop = { SwingUtilities.invokeLater { desk.showDesktop() } }
         if (!Config.hasPin) {
             w.isVisible = true
             while (!Config.hasPin) Pin.create(w)
@@ -83,9 +90,14 @@ fun main(args: Array<String>) {
             while (true) {
                 try {
                     lock.accept().use { s ->
-                        when (s.getInputStream().bufferedReader().readLine()) {
-                            "mostrar" -> SwingUtilities.invokeLater { w.showWindow() }
-                            "crece" -> CreceWindow.open()
+                        val line = s.getInputStream().bufferedReader(Charsets.UTF_8).readLine() ?: ""
+                        when {
+                            line == "mostrar" -> SwingUtilities.invokeLater { w.showWindow() }
+                            line == "crece" -> CreceWindow.open()
+                            line.startsWith("tool ") -> {
+                                s.getOutputStream().write((McpServer.handle(line) + "\n").toByteArray(Charsets.UTF_8))
+                                s.getOutputStream().flush()
+                            }
                         }
                     }
                 } catch (_: Exception) {}

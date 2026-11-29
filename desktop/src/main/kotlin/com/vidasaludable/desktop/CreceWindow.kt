@@ -32,11 +32,13 @@ object CreceWindow {
 
     private var frame: JFrame? = null
 
-    fun open() = SwingUtilities.invokeLater {
+    private var panel: CrecePanel? = null
+
+    fun open(search: String? = null) = SwingUtilities.invokeLater {
         val f = frame ?: JFrame("Crece TV").also { fr ->
             fr.iconImages = listOf(draw(16), draw(32), draw(64))
             fr.defaultCloseOperation = WindowConstants.HIDE_ON_CLOSE
-            fr.contentPane = CrecePanel().apply { background = Theme.BG; isOpaque = true }
+            fr.contentPane = CrecePanel().apply { background = Theme.BG; isOpaque = true; panel = this }
             fr.minimumSize = Dimension(980, 680)
             fr.setSize(1180, 780)
             fr.setLocationRelativeTo(null)
@@ -46,5 +48,6 @@ object CreceWindow {
         if (f.extendedState and JFrame.ICONIFIED != 0) f.extendedState = JFrame.NORMAL
         f.toFront()
         f.requestFocus()
+        if (!search.isNullOrBlank()) panel?.searchFor(search)
     }
 }

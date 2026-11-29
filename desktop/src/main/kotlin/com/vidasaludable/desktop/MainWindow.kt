@@ -456,6 +456,20 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         p.add(up)
         p.add(Theme.gap(14))
 
+        val ai = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        ai.add(Theme.label("🤖 Claude (asistente)", 17f, Theme.GREEN_DARK, bold = true))
+        ai.add(Theme.text("Conecta la app de escritorio de Claude (claude.ai/download) para pedirle por chat que abra programas, busque en Crece TV, " +
+            "lea tu agenda, ponga límites más estrictos o active el modo investigación. Claude nunca puede apagar la protección, " +
+            "subir ni quitar límites, activar incógnito ni desinstalar: eso sigue pidiendo tu PIN."))
+        ai.add(row(Theme.button("Conectar con Claude") {
+            Thread {
+                val msg = try { McpServer.connectClaudeDesktop() } catch (e: Exception) { "No se pudo: ${e.message}" }
+                SwingUtilities.invokeLater { JOptionPane.showMessageDialog(this, msg) }
+            }.start()
+        }))
+        p.add(ai)
+        p.add(Theme.gap(14))
+
         val pin = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         pin.add(Theme.label("PIN", 17f, Theme.GREEN_DARK, bold = true))
         pin.add(Theme.text("El PIN protege apagar la protección, subir o quitar límites, cambiar la agenda y desinstalar. Mejor si lo guarda otra persona de confianza."))

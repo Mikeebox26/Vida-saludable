@@ -1,0 +1,132 @@
+package com.vidasaludable.desktop
+
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * Lo que Claude puede hacer dentro de la app (por el conector MCP). Corre en la copia abierta de la app.
+ * A propósito NO hay herramientas para apagar la protección, quitar o subir límites, habilitar incógnito
+ * ni desinstalar: eso solo se hace a mano con el PIN.
+ */
+object Assistant {
+
+    class Tool(val name: String, val description: String, val params: Map<String, String> = emptyMap(), val required: List<String> = emptyList())
+
+    val TOOLS = listOf(
+        Tool("estado", "Estado de Vida Saludable: protección, modo investigación, versión y uso de hoy."),
+        Tool("listar_programas", "Lista los programas que se pueden abrir en este computador."),
+        Tool("abrir_programa", "Abre un programa por su nombre (por ejemplo Chrome, Blender, WhatsApp). En modo investigación los programas bloqueados no abren.",
+            mapOf("nombre" to "Nombre del programa"), listOf("nombre")),
+        Tool("agenda", "Próximos asuntos de la agenda (Google Calendar) con fecha y hora."),
+        Tool("crece_buscar", "Abre Crece TV (videos para aprender, sin Shorts ni contenido sexual) y busca un tema.",
+            mapOf("tema" to "Qué buscar"), listOf("tema")),
+        Tool("abrir", "Abre una parte de la app: 'ajustes', 'escritorio', 'crece' o 'programas'.",
+            mapOf("que" to "ajustes | escritorio | crece | programas"), listOf("que")),
+        Tool("uso_del_tiempo", "Tiempo de uso de hoy por programa y sus límites diarios."),
+        Tool("poner_limite", "Pone o BAJA el límite diario de un programa (subirlo o quitarlo pide el PIN y no se puede desde aquí).",
+            mapOf("programa" to "Nombre del programa, p. ej. discord", "minutos" to "Minutos al día"), listOf("programa", "minutos")),
+        Tool("modo_investigacion", "Activa el modo investigación hasta la medianoche (no se puede deshacer)."),
+        Tool("agregar_tema", "Agrega un tema a 'Mis temas' de Crece TV (se guarda con la cuenta de Google).",
+            mapOf("tema" to "Tema"), listOf("tema")),
+        Tool("agregar_palabra_prohibida", "Agrega una palabra prohibida a los filtros (quitar pide el PIN).",
+            mapOf("palabra" to "Palabra"), listOf("palabra")),
+        Tool("decir", "Dice un texto en voz alta por los parlantes del computador.", mapOf("texto" to "Texto"), listOf("texto")),
+        Tool("alarma_prueba", "Muestra la alarma a pantalla completa con un asunto, como recordatorio inmediato.",
+            mapOf("asunto" to "Texto del recordatorio"), listOf("asunto")),
+    )
+
+    private val es = Locale.forLanguageTag("es")
+
+    fun call(name: String, args: Map<String, String>): String = try {
+        when (name) {
+            "estado" -> {
+                val usage = Config.usageToday().entries.sortedByDescending { it.value }.take(5)
+                "Protección: ${if (Config.protectionOn) "encendida" else "apagada"}. " +
+                    "Modo investigación: ${if (Config.researchMode) "activo hasta la medianoche" else "apagado"}. " +
+                    "Versión ${Updater.current}. Más usado hoy: " +
+                    (usage.joinToString { "${it.key.removeSuffix(".exe")} ${it.value / 60} min" }.ifEmpty { "nada todavía" })
+            }
+            "listar_programas" -> {
+                if (Apps.list.isEmpty()) Apps.load()
+                (Apps.desktop.map { it.name } + Apps.list.map { it.name }).distinct().joinToString("\n")
+            }
+            "abrir_programa" -> openProgram(args["nombre"].orEmpty())
+            "agenda" -> {
+                val z = ZoneId.systemDefault()
+                val f = DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, h:mm a", es)
+                if (Config.icsUrl.isBlank()) "La agenda no está conectada (falta el enlace iCal en Vida Saludable > Agenda)."
+                else Agenda.upcoming.take(15).joinToString("\n") { "${f.format(it.begin.atZone(z))}: ${it.title}" }
+                    .ifEmpty { "No hay asuntos en los próximos 7 días." }
+            }
+            "crece_buscar" -> {
+                if (Config.researchMode && Config.protectionOn) "Crece TV está bloqueado en modo investigación."
+                else { CreceWindow.open(args["tema"].orEmpty()); "Abrí Crece TV buscando “${args["tema"]}”." }
+            }
+            "abrir" -> when (args["que"]?.lowercase()) {
+                "ajustes" -> { UiHooks.openSettings?.invoke(); "Abrí los ajustes de Vida Saludable." }
+                "escritorio" -> { UiHooks.showDesktop?.invoke(); "Mostré el escritorio Vida Saludable." }
+                "crece" -> { CreceWindow.open(); "Abrí Crece TV." }
+                "programas" -> { AllPrograms.open(); "Abrí Todos los programas." }
+                else -> "Puedo abrir: ajustes, escritorio, crece o programas."
+            }
+            "uso_del_tiempo" -> {
+                val limits = Config.limits
+                val usage = Config.usageToday()
+                (usage.keys + limits.keys).distinct().sortedByDescending { usage[it] ?: 0 }.joinToString("\n") {
+                    "${it.removeSuffix(".exe")}: ${(usage[it] ?: 0) / 60} min hoy" + (limits[it]?.let { l -> ", límite $l min" } ?: "")
+                }.ifEmpty { "Todavía no hay uso registrado hoy." }
+            }
+            "poner_limite" -> {
+                val raw = args["programa"].orEmpty().trim().lowercase()
+                val exe = if (raw.endsWith(".exe")) raw else "$raw.exe"
+                val min = args["minutos"]?.toDoubleOrNull()?.toInt() ?: return "Los minutos deben ser un número."
+                val current = Config.limits[exe]
+                when {
+                    raw.isEmpty() || min < 0 -> "Datos inválidos."
+                    current != null && min > current -> "Subir el límite de ${raw} pide el PIN: hazlo a mano en Vida Saludable > Uso del tiempo."
+                    else -> { Config.limits = Config.limits + (exe to min); "Listo: ${raw.removeSuffix(".exe")} tiene límite de $min minutos al día." }
+                }
+            }
+            "modo_investigacion" -> { Config.startResearch("Claude"); "Modo investigación activo hasta la medianoche." }
+            "agregar_tema" -> { Config.wantTopics = Config.wantTopics + args["tema"].orEmpty().trim(); "Tema agregado." }
+            "agregar_palabra_prohibida" -> {
+                val w = args["palabra"].orEmpty().trim().lowercase()
+                if (w.isEmpty()) "Falta la palabra." else { Config.keywords = (Config.keywords + w).distinct(); "Palabra agregada al filtro." }
+            }
+            "decir" -> { Voice.say(args["texto"].orEmpty()); "Lo dije en voz alta." }
+            "alarma_prueba" -> {
+                val now = java.time.Instant.now()
+                AlarmWindow.open(Ics.Event("claude-${now.epochSecond}", args["asunto"].orEmpty().ifEmpty { "Recordatorio" }, "", "Recordatorio de Claude", now, now.plusSeconds(1800)))
+                "Mostré la alarma."
+            }
+            else -> "No conozco la herramienta $name."
+        }
+    } catch (e: Exception) {
+        Log.w("asistente $name: ${e.message}")
+        "No se pudo: ${e.message}"
+    }
+
+    private fun openProgram(name: String): String {
+        val q = name.trim().lowercase()
+        if (q.isEmpty()) return "Falta el nombre del programa."
+        if (q.contains("youtube") || q.contains("crece")) { CreceWindow.open(); return "Abrí Crece TV (en lugar de YouTube)." }
+        if (Apps.list.isEmpty()) Apps.load()
+        val desk = Apps.desktop.firstOrNull { it.name.lowercase() == q } ?: Apps.desktop.firstOrNull { it.name.lowercase().contains(q) }
+        if (desk != null) {
+            if (Apps.blocked(desk)) return "${desk.name} está bloqueado: modo investigación hasta la medianoche."
+            Apps.open(desk); return "Abrí ${desk.name}."
+        }
+        val app = Apps.list.firstOrNull { it.name.lowercase() == q } ?: Apps.list.firstOrNull { it.name.lowercase().contains(q) }
+            ?: return "No encontré un programa llamado “$name”."
+        if (Apps.blocked(app)) return "${app.name} está bloqueado: modo investigación hasta la medianoche."
+        Apps.open(app)
+        return "Abrí ${app.name}."
+    }
+}
+
+/** Accesos que pone la interfaz para que el asistente pueda abrir ventanas. */
+object UiHooks {
+    @Volatile var openSettings: (() -> Unit)? = null
+    @Volatile var showDesktop: (() -> Unit)? = null
+}

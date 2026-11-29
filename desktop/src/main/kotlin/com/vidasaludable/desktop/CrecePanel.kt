@@ -116,6 +116,8 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         results.revalidate(); results.repaint()
     }
 
+    fun searchFor(q: String) { search.text = q; run(q) }
+
     private fun run(query: String) {
         val q = query.trim()
         if (q.isEmpty()) return
