@@ -195,7 +195,7 @@ class EventAlarmActivity : Activity(), TextToSpeech.OnInitListener {
     companion object {
         const val EXTRA_TEST = "test"
         private const val SOUND_MS_CUSTOM = 20_000L
-        private const val REPEAT_MS = 3 * 60_000L
+        private const val REPEAT_MS = Shared.REMIND_MS
         fun intent(context: Context, test: Boolean = false) = Intent(context, EventAlarmActivity::class.java)
             .putExtra(EXTRA_TEST, test)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)

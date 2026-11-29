@@ -2,7 +2,6 @@ package com.vidasaludable.app
 
 import android.content.Context
 import android.content.SharedPreferences
-import java.security.MessageDigest
 
 /** Ajustes guardados solo en el teléfono. */
 class Prefs(context: Context) {
@@ -231,14 +230,13 @@ class Prefs(context: Context) {
         }
 
     private fun hash(pin: String): String {
-        val d = MessageDigest.getInstance("SHA-256").digest(("vs-salt:" + pin).toByteArray())
-        return d.joinToString("") { "%02x".format(it) }
+        return Shared.pinHash(pin)
     }
 
     companion object {
         const val PAUSE_MS = 15 * 60 * 1000L
-        const val EVENT_WAIT_MS = 2 * 60 * 1000L
+        const val EVENT_WAIT_MS = Shared.EVENT_WAIT_MS
         const val UNLOCK_WAIT_MS = 24 * 60 * 60 * 1000L
-        const val DEFAULT_KEYWORDS = "porn,porno,xxx,hentai,nsfw,desnuda,desnudas,nudes,onlyfans,xvideos,xnxx,pornhub"
+        const val DEFAULT_KEYWORDS = Shared.DEFAULT_KEYWORDS
     }
 }

@@ -7,7 +7,7 @@ import java.nio.ByteBuffer
 object Dns {
 
     class Query(
-        val packet: ByteArray,      // paquete IP completo recibido del túnel
+        val packet: ByteArray,      // paquete IP completo recibido del túnel (vacío en el computador)
         val ipHeaderLen: Int,
         val dns: ByteArray,         // carga útil DNS
         val name: String,
@@ -32,6 +32,19 @@ object Dns {
         val dnsLen = minOf(udpLen - 8, length - ihl - 8)
         if (dnsLen < 12) return null
         val dns = packet.copyOfRange(ihl + 8, ihl + 8 + dnsLen)
+        return parseDns(dns, packet.copyOf(length), ihl)
+    }
+
+    /**
+     * Lee una consulta DNS sola (sin cabeceras IP/UDP), como llega a un servidor DNS normal.
+     * La usa la versión de computador, que recibe las consultas en 127.0.0.1:53.
+     */
+    fun parsePayload(data: ByteArray, length: Int): Query? {
+        if (length < 12) return null
+        return parseDns(data.copyOf(length), ByteArray(0), 0)
+    }
+
+    private fun parseDns(dns: ByteArray, packet: ByteArray, ihl: Int): Query? {
         if (u16(dns, 4) < 1) return null
         val sb = StringBuilder()
         var p = 12
@@ -47,7 +60,7 @@ object Dns {
         }
         if (p + 4 > dns.size) return null
         val qtype = u16(dns, p)
-        return Query(packet.copyOf(length), ihl, dns, sb.toString().lowercase(), qtype, p + 4)
+        return Query(packet, ihl, dns, sb.toString().lowercase(), qtype, p + 4)
     }
 
     /** Respuesta "este dominio no existe" (NXDOMAIN). */

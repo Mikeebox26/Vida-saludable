@@ -95,21 +95,7 @@ class FilterVpnService : VpnService() {
 
     private fun handle(q: Dns.Query) {
         try {
-            val resp: ByteArray? = when {
-                Blocklist.isBlocked(q.name) -> Dns.nxdomain(q)
-                Usage.isResearchMode(prefs) && Blocklist.isEntertainment(q.name) -> Dns.nxdomain(q)
-                else -> {
-                    val target = Blocklist.safeSearchTarget(q.name)
-                    if (target == null) {
-                        forward(q.dns)
-                    } else if (q.qtype == Dns.TYPE_A || q.qtype == Dns.TYPE_AAAA) {
-                        val up = forward(Dns.buildQuery(Dns.id(q.dns), target, q.qtype))
-                        up?.let { Dns.cnameResponse(q, target, Dns.answers(it)) }
-                    } else {
-                        Dns.empty(q)
-                    }
-                }
-            }
+            val resp = DnsFilter.answer(q, Usage.isResearchMode(prefs)) { forward(it) }
             if (resp != null) {
                 val pkt = Dns.wrapResponse(q, resp)
                 synchronized(this) { output.write(pkt) }
@@ -193,7 +179,7 @@ class FilterVpnService : VpnService() {
         private const val TUN_ADDRESS = "10.111.222.1"
         private const val FAKE_DNS = "10.111.222.2"
         // CleanBrowsing Family: bloquea adultos y fuerza SafeSearch. Cloudflare Families de respaldo.
-        private val UPSTREAMS = listOf("185.228.168.168", "185.228.169.168", "1.1.1.3")
+        private val UPSTREAMS = DnsFilter.UPSTREAMS
 
         @Volatile var running = false
 

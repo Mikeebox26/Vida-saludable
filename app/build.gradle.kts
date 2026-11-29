@@ -47,6 +47,8 @@ android {
 }
 
 dependencies {
+    // Cerebro compartido con la versión de computador (filtro, búsquedas sexuales, frases, temas).
+    implementation(project(":core"))
     // Detector de fotos sexuales dentro del teléfono (sin internet).
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
 }

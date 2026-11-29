@@ -15,8 +15,9 @@ El estado detallado de cada función está en [ESTADO.md](ESTADO.md) y las instr
 ## Datos técnicos
 
 - Paquete `com.vidasaludable.app`. Kotlin sin androidx, minSdk 26. Código en `app/src/main/java/com/vidasaludable/app/`.
+- **Tres módulos**: `core` (cerebro compartido, Kotlin puro: Blocklist, Dns, DnsFilter, ExplicitText, HealthyVideos, Shared), `app` (Android) y `desktop` (Windows, paquete `com.vidasaludable.desktop`). La lógica que sirva a las dos apps va en `core`, sin nada de Android.
 - Versión `0.2.<número de ejecución de CI>`. Última publicada: **v0.2.80** (2026-11-24).
-- Compilar: GitHub Actions (`.github/workflows/build-apk.yml`) compila en cada PR; cada merge a `main` publica una Release con el APK. En local: `./gradlew assembleDebug` con el SDK de Android instalado.
+- Compilar: GitHub Actions (`.github/workflows/build-apk.yml`) compila en cada PR; cada merge a `main` publica una Release con el APK y el instalador de Windows (`VidaSaludable-Windows-<versión>.exe`, jpackage + Inno Setup). En local: `./gradlew assembleDebug` con el SDK de Android instalado.
 - Firma fija con `keystore/debug.keystore`, así cada APK se instala encima del anterior. No cambiar la llave.
 - El modelo de fotos (nsfw_model de GantMan, 24 MB) se descarga en CI con sha256; no está en git.
 - Teléfono de Mateo: Oppo (ColorOS). Navegadores: Brave y Chrome. Restricted settings se concedió con `adb shell appops set com.vidasaludable.app ACCESS_RESTRICTED_SETTINGS allow`.
@@ -37,6 +38,10 @@ El estado detallado de cada función está en [ESTADO.md](ESTADO.md) y las instr
 - **Compromiso de 30 días** (Commitment.kt): el bloqueo de incógnito y la anti-desinstalación se apagan solos a los 30 días, renovables.
 - **Anuncios: función QUITADA por completo** (pedido 2026-11-24). No volver a agregarla.
 - Control total (device owner por ADB, Owner.kt) existe, pero a Mateo le parece demasiado complicado: requiere quitar cuentas.
+
+## Versión de computador (Windows)
+
+- Mismas reglas que el celular con equivalentes de Windows: DNS propio en 127.0.0.1 (DnsFilter), políticas de navegadores en HKLM (sin incógnito, SafeSearch, YouTube estricto, sin DoH), cierre de pestañas con título sexual, límite por programa y modo investigación, agenda por enlace iCal secreto con voz, PIN. Necesita administrador una vez (tarea programada con privilegios altos). Detalle en ESTADO.md.
 
 ## Pendiente
 
