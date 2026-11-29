@@ -33,7 +33,33 @@ import javax.swing.SwingUtilities
 class CrecePanel : JPanel(BorderLayout(0, 14)) {
 
     private val search = Theme.field("", 30)
-    private val results = JPanel(GridLayout(0, 4, 14, 14)).apply { isOpaque = false }
+    private val results = JPanel(GridLayout(0, 2, 12, 12)).apply { isOpaque = false }
+
+    /** Lado derecho: fondo de color y, encima, el reproductor (una ventana de Edge metida aquí). */
+    private val stage = object : JPanel(BorderLayout()) {
+        override fun paintComponent(g: Graphics) {
+            val g2 = g.create() as Graphics2D
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+            g2.paint = java.awt.GradientPaint(0f, 0f, Theme.GREEN, width.toFloat(), height.toFloat(), Theme.PURPLE)
+            g2.fillRoundRect(0, 0, width, height, 22, 22)
+            g2.color = Color(255, 255, 255, 22)
+            g2.fillOval(width - height / 2, -height / 4, height, height)
+            g2.fillOval(-height / 5, height - height / 3, height / 2, height / 2)
+            if (!Player.playing || Player.floating) {
+                Ico(Ico.Kind.PLAY, 64, Color(255, 255, 255, 230)).paintIcon(this, g2, width / 2 - 32, height / 2 - 70)
+                g2.font = Theme.font(17f, bold = true); g2.color = Color.WHITE
+                val t = if (Player.floating) "El video está en la ventana emergente" else "Elige un video de la izquierda"
+                g2.drawString(t, (width - g2.fontMetrics.stringWidth(t)) / 2, height / 2 + 26)
+                g2.font = Theme.font(13.5f); g2.color = Color(255, 255, 255, 200)
+                val t2 = if (Player.floating) "Toca \"Volver a la app\" para verlo aquí." else "Se verá aquí, con subtítulos si los quieres."
+                g2.drawString(t2, (width - g2.fontMetrics.stringWidth(t2)) / 2, height / 2 + 50)
+            }
+            g2.dispose()
+        }
+    }.apply { isOpaque = false }
+    private val popButton = Theme.button("Ventana emergente", Theme.Kind.SOFT, Ico.Kind.SCREEN) { Player.setFloating(!Player.floating) }
+    private val closeButton = Theme.button("Cerrar video", Theme.Kind.SOFT, Ico.Kind.CLOSE) { Player.close() }
+    private val nowPlaying = Theme.label("", 14f, Theme.TEXT, bold = true)
     private val status = Theme.label("", 14f, Theme.MUTED)
     private val images = Executors.newFixedThreadPool(4) { Thread(it).apply { isDaemon = true } }
     private val tabRecommended = Theme.button("Recomendados", Theme.Kind.PRIMARY, Ico.Kind.STAR) { show(Tab.RECOMMENDED) }
@@ -68,14 +94,38 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         add(head, BorderLayout.NORTH)
 
         val wrap = JPanel(BorderLayout(0, 10)).apply { isOpaque = false; add(status, BorderLayout.NORTH); add(results, BorderLayout.CENTER) }
-        add(JScrollPane(object : JPanel(BorderLayout()), javax.swing.Scrollable {
+        val list = JScrollPane(object : JPanel(BorderLayout()), javax.swing.Scrollable {
             init { isOpaque = false; add(wrap, BorderLayout.NORTH) }
             override fun getPreferredScrollableViewportSize() = preferredSize
             override fun getScrollableUnitIncrement(r: java.awt.Rectangle, o: Int, d: Int) = 20
             override fun getScrollableBlockIncrement(r: java.awt.Rectangle, o: Int, d: Int) = r.height
             override fun getScrollableTracksViewportWidth() = true
             override fun getScrollableTracksViewportHeight() = false
-        }).apply { border = null; isOpaque = false; viewport.isOpaque = false }, BorderLayout.CENTER)
+        }).apply {
+            border = null; isOpaque = false; viewport.isOpaque = false
+            preferredSize = Dimension(530, 400)
+            verticalScrollBar.unitIncrement = 20
+        }
+        // Videos a la izquierda; a la derecha el reproductor sobre un fondo de color.
+        val right = JPanel(BorderLayout(0, 8)).apply { isOpaque = false }
+        val tools = JPanel(BorderLayout(8, 0)).apply { isOpaque = false }
+        tools.add(nowPlaying, BorderLayout.CENTER)
+        tools.add(JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply { isOpaque = false; add(popButton); add(closeButton) }, BorderLayout.EAST)
+        right.add(tools, BorderLayout.NORTH)
+        right.add(stage, BorderLayout.CENTER)
+        val body = JPanel(BorderLayout(16, 0)).apply { isOpaque = false }
+        body.add(list, BorderLayout.WEST)
+        body.add(right, BorderLayout.CENTER)
+        add(body, BorderLayout.CENTER)
+
+        Player.stage = stage
+        Player.onChange = { SwingUtilities.invokeLater { refreshPlayer() } }
+        stage.addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent) = Player.place()
+            override fun componentMoved(e: java.awt.event.ComponentEvent) = Player.place()
+            override fun componentShown(e: java.awt.event.ComponentEvent) = Player.place()
+        })
+        refreshPlayer()
         show(Tab.RECOMMENDED)
     }
 
@@ -140,10 +190,19 @@ class CrecePanel : JPanel(BorderLayout(0, 14)) {
         }.apply { isDaemon = true }.start()
     }
 
-    /** El video se abre en una ventana flotante que se puede mover y agrandar. */
+    /** El video se ve a la derecha, dentro de Crece TV. */
+    private var playingTitle = ""
     private fun play(v: YouTube.Video) {
-        val w = SwingUtilities.getWindowAncestor(this)
-        YouTube.play(v, w?.bounds)
+        playingTitle = v.title
+        YouTube.play(v)
+    }
+
+    private fun refreshPlayer() {
+        val on = Player.playing
+        popButton.isVisible = on; closeButton.isVisible = on
+        popButton.text = if (Player.floating) "Volver a la app" else "Ventana emergente"
+        nowPlaying.text = if (on) playingTitle else "Reproductor"
+        stage.repaint()
     }
 
     /** Tarjeta de un video: miniatura, título, canal y botones. */

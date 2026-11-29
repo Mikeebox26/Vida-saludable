@@ -20,6 +20,37 @@ object Gemini {
 
     class ApiError(val code: Int, msg: String) : Exception(msg)
 
+    /**
+     * Deja el asistente listo con una clave nueva: comprueba que sirve, mira qué modelos permite la clave,
+     * elige el mejor para conversar, activa la voz natural si está disponible y muestra la esfera.
+     * La clave solo se guarda (cifrada) si funciona. Devuelve un mensaje para la persona.
+     */
+    fun setup(key: String): String {
+        val c = URI("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").toURL().openConnection() as HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 20000
+        c.setRequestProperty("x-goog-api-key", key)
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            val msg = ((Json.parse(text) as? Map<*, *>)?.get("error") as? Map<*, *>)?.get("message")?.toString() ?: "HTTP $code"
+            return if (code == 400 || code == 403) "Esa clave no funciona (Google dice: $msg). Revisa que la copiaste completa." else "No pude comprobar la clave: $msg"
+        }
+        val names = ((Json.parse(text) as? Map<*, *>)?.get("models") as? List<*>).orEmpty()
+            .mapNotNull { (it as? Map<*, *>)?.get("name")?.toString()?.removePrefix("models/") }.toSet()
+        val chat = (listOf(Config.geminiModel) + FALLBACK_MODELS).firstOrNull { it in names }
+            ?: names.filter { it.startsWith("gemini") && it.contains("flash") && !it.contains("tts") && !it.contains("image") && !it.contains("live") }.maxOrNull()
+            ?: FALLBACK_MODELS.first()
+        Config.geminiKey = key
+        Config.geminiModel = chat
+        val voice = TTS_MODEL in names
+        Config.aiNaturalVoice = voice
+        Config.showOrb = true
+        AiOrb.show()
+        AiOrb.keyChanged()
+        return "¡Asistente listo! Usa $chat" + (if (voice) " con voz natural" else "") +
+            ". Puedes escribirle o hablarle desde la esfera abajo a la derecha, buscar en internet y, si lo activas, que vea tu pantalla."
+    }
+
     /** POST a un modelo; si el modelo elegido ya no existe (404), prueba los de respaldo. */
     fun generate(body: Map<String, Any?>, model: String = Config.geminiModel): Map<*, *> {
         val models = (listOf(model) + FALLBACK_MODELS).distinct()

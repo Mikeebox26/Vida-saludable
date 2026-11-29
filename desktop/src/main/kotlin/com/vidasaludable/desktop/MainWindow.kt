@@ -81,7 +81,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         section("proteccion", Ico.Kind.SHIELD, "Protección", protectionTab())
         section("uso", Ico.Kind.TIMER, "Uso del tiempo", usageTab())
         section("agenda", Ico.Kind.CALENDAR, "Agenda", agendaTab())
-        section("cuenta", Ico.Kind.USER, "Cuenta y PIN", accountTab())
+        section("cuenta", Ico.Kind.GEAR, "Configuración", accountTab())
         side.add(javax.swing.Box.createVerticalGlue())
         side.add(JLabel("Protección siempre encendida").apply {
             font = Theme.font(12f); foreground = Color(0x9F, 0xD9, 0xBE); alignmentX = 0f
@@ -172,6 +172,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         }
         accountLabel.text = when {
             Google.signedIn -> "Sesión iniciada: ${Config.googleEmail}"
+            Config.facebookName.isNotBlank() -> "Sesión con Facebook: ${Config.facebookName} (para guardar tus ajustes en la nube, inicia también con Google)"
             Google.configured -> "Sin iniciar sesión"
             else -> "Falta el ID de cliente de Google (ver abajo)"
         }
@@ -364,7 +365,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
                 override fun getTableCellRendererComponent(t: JTable, v: Any?, sel: Boolean, f: Boolean, row: Int, col: Int): Component {
                     val c = super.getTableCellRendererComponent(t, v, sel, f, row, col)
                     border = BorderFactory.createEmptyBorder(0, 12, 0, 12)
-                    if (!sel) background = if (row % 2 == 0) Color.WHITE else Color(0xF7, 0xFA, 0xF8)
+                    if (!sel) background = if (row % 2 == 0) Theme.CARD else Theme.BG
                     foreground = if (col == 2 && v != "sin límite") Theme.GREEN_DARK else Theme.TEXT
                     return c
                 }
@@ -372,7 +373,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             columnModel.columns.toList().forEach { it.cellRenderer = r }
         }
         val card = Theme.Card(BorderLayout()).apply {
-            add(JScrollPane(usageTable).apply { border = null; viewport.background = Color.WHITE }, BorderLayout.CENTER)
+            add(JScrollPane(usageTable).apply { border = null; viewport.background = Theme.CARD }, BorderLayout.CENTER)
         }
         p.add(card, BorderLayout.CENTER)
         p.add(row(
@@ -474,8 +475,58 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
 
     // ---------- Cuenta y PIN ----------
 
+    /** Colores de la app: tema (verde por defecto) y modo oscuro. */
+    private fun appearanceCard(): JComponent {
+        val c = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+        c.add(Theme.label("Apariencia", 17f, Theme.GREEN_DARK, bold = true, icon = Ico.Kind.STAR))
+        c.add(Theme.text("Elige el color de la app y si la quieres en modo oscuro. Se aplica al reabrirla (tarda unos segundos)."))
+        var chosen = Config.themeName
+        val swatches = JPanel(FlowLayout(FlowLayout.LEFT, 8, 4)).apply { isOpaque = false; alignmentX = 0f }
+        val buttons = mutableListOf<javax.swing.JComponent>()
+        for (pl in Theme.PALETTES) {
+            val b = object : javax.swing.JComponent() {
+                init {
+                    preferredSize = Dimension(96, 64); toolTipText = pl.name
+                    cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+                    addMouseListener(object : java.awt.event.MouseAdapter() {
+                        override fun mouseClicked(e: java.awt.event.MouseEvent) { chosen = pl.name; buttons.forEach { it.repaint() } }
+                    })
+                }
+                override fun paintComponent(g: java.awt.Graphics) {
+                    val g2 = g.create() as java.awt.Graphics2D
+                    g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+                    g2.paint = java.awt.GradientPaint(0f, 0f, pl.main, width.toFloat(), 40f, pl.dark)
+                    g2.fillRoundRect(2, 2, width - 4, 40, 14, 14)
+                    if (chosen == pl.name) {
+                        g2.color = Theme.TEXT; g2.stroke = java.awt.BasicStroke(2.5f)
+                        g2.drawRoundRect(1, 1, width - 3, 42, 14, 14)
+                        Ico(Ico.Kind.CHECK, 20, Color.WHITE).paintIcon(this, g2, width / 2 - 10, 12)
+                    }
+                    g2.color = Theme.TEXT; g2.font = Theme.font(12.5f, bold = chosen == pl.name)
+                    g2.drawString(pl.name, (width - g2.fontMetrics.stringWidth(pl.name)) / 2, 60)
+                    g2.dispose()
+                }
+            }
+            buttons += b
+            swatches.add(b)
+        }
+        c.add(swatches)
+        val darkBox = javax.swing.JCheckBox("Modo oscuro", Config.darkMode).apply {
+            isOpaque = false; foreground = Theme.TEXT; font = Theme.font(14f); alignmentX = 0f
+        }
+        c.add(darkBox)
+        c.add(Theme.gap(8))
+        c.add(row(Theme.button("Aplicar y reabrir", icon = Ico.Kind.CHECK) {
+            Config.themeName = chosen; Config.darkMode = darkBox.isSelected
+            Win.restartApp()
+        }))
+        return c
+    }
+
     private fun accountTab(): JComponent {
-        val p = page("Cuenta y PIN", "Inicia sesión con Google para guardar tus ajustes (PIN, límites, palabras, agenda y temas) en tu cuenta y recuperarlos en otro computador.")
+        val p = page("Configuración", "Apariencia, asistente, cuenta y PIN. Inicia sesión con Google para guardar tus ajustes (PIN, límites, palabras, agenda y temas) en tu cuenta y recuperarlos en otro computador.")
+        p.add(appearanceCard())
+        p.add(Theme.gap(14))
         val g = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         g.add(Theme.label("Cuenta de Google", 17f, Theme.GREEN_DARK, bold = true))
         g.add(Theme.gap(6))
@@ -567,12 +618,20 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         ai.add(keyLabel)
         ai.add(aiKey)
         ai.add(Theme.gap(6))
-        ai.add(row(Theme.button("Guardar clave", Theme.Kind.SOFT) {
+        ai.add(row(Theme.button("Guardar y activar", icon = Ico.Kind.CHECK) {
             val k = String(aiKey.password).trim()
             if (k.isNotEmpty()) {
-                if (k.startsWith("sk-ant-")) Config.anthropicKey = k else Config.geminiKey = k
-                aiKey.text = ""; refreshKey()
-                JOptionPane.showMessageDialog(this, "Clave guardada cifrada en este computador.")
+                aiKey.text = ""
+                if (k.startsWith("sk-ant-")) {
+                    Config.anthropicKey = k; refreshKey(); AiOrb.keyChanged()
+                    JOptionPane.showMessageDialog(this, "Clave de Claude guardada cifrada en este computador.")
+                } else {
+                    keyLabel.text = "Revisando la clave y configurando el asistente…"
+                    Thread {
+                        val msg = try { Gemini.setup(k) } catch (e: Exception) { "No pude comprobar la clave: ${e.message}" }
+                        SwingUtilities.invokeLater { refreshKey(); JOptionPane.showMessageDialog(this, msg) }
+                    }.apply { isDaemon = true; start() }
+                }
             }
         }, Theme.button("Crear clave de Gemini", Theme.Kind.SOFT, Ico.Kind.GLOBE) { Win.openUrl("https://aistudio.google.com/apikey")
         }, Theme.button("Conectar con Claude") {

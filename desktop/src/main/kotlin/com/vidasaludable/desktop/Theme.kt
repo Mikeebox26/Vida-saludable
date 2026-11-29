@@ -23,22 +23,44 @@ import javax.swing.JTextField
 import javax.swing.UIManager
 import javax.swing.border.AbstractBorder
 
-/** Colores y piezas de la interfaz: verde salud, tarjetas blancas redondeadas y botones con color. */
+/**
+ * Colores y piezas de la interfaz. El color principal se elige en Configuración (verde por defecto) y hay
+ * modo oscuro. Los nombres (GREEN, GREEN_DARK…) se mantienen, pero toman los colores del tema elegido.
+ */
 object Theme {
 
-    val GREEN = Color(0x2E, 0x7D, 0x5B)
-    val GREEN_DARK = Color(0x17, 0x45, 0x37)
-    val GREEN_LIGHT = Color(0xE3, 0xF3, 0xEA)
-    val MINT = Color(0x4F, 0xC3, 0xA1)
-    val BG = Color(0xF2, 0xF6, 0xF4)
-    val CARD = Color.WHITE
-    val TEXT = Color(0x1F, 0x2D, 0x27)
-    val MUTED = Color(0x5F, 0x70, 0x68)
+    /** Temas de color: nombre → (principal, oscuro, claro, acento). */
+    class Palette(val name: String, val main: Color, val dark: Color, val light: Color, val accent: Color)
+
+    val PALETTES = listOf(
+        Palette("Verde", Color(0x2E, 0x7D, 0x5B), Color(0x17, 0x45, 0x37), Color(0xE3, 0xF3, 0xEA), Color(0x4F, 0xC3, 0xA1)),
+        Palette("Azul", Color(0x2F, 0x6F, 0xC6), Color(0x16, 0x35, 0x66), Color(0xE2, 0xEC, 0xFA), Color(0x5A, 0xB0, 0xF0)),
+        Palette("Morado", Color(0x6F, 0x4C, 0xC0), Color(0x37, 0x22, 0x6E), Color(0xEC, 0xE6, 0xFA), Color(0xA9, 0x8B, 0xF5)),
+        Palette("Turquesa", Color(0x13, 0x8D, 0x90), Color(0x0B, 0x47, 0x4A), Color(0xDF, 0xF4, 0xF4), Color(0x4F, 0xD1, 0xC5)),
+        Palette("Naranja", Color(0xD3, 0x6A, 0x2C), Color(0x6E, 0x32, 0x10), Color(0xFC, 0xEB, 0xDF), Color(0xF5, 0xA6, 0x5B)),
+        Palette("Rosado", Color(0xC2, 0x3F, 0x7A), Color(0x63, 0x1A, 0x3B), Color(0xFA, 0xE3, 0xEE), Color(0xF0, 0x7F, 0xB2)),
+        Palette("Grafito", Color(0x4A, 0x55, 0x63), Color(0x22, 0x28, 0x30), Color(0xE7, 0xEA, 0xEE), Color(0x8A, 0x9B, 0xB0)),
+    )
+
+    private val pal = PALETTES.firstOrNull { it.name == Config.themeName } ?: PALETTES[0]
+    val dark = Config.darkMode
+
+    val GREEN: Color = pal.main
+    val GREEN_DARK: Color = if (dark) pal.accent else pal.dark
+    val GREEN_LIGHT: Color = if (dark) mix(pal.main, Color(0x1B, 0x22, 0x2A), 0.72) else pal.light
+    val MINT: Color = pal.accent
+    val BG: Color = if (dark) Color(0x12, 0x17, 0x1D) else mix(pal.light, Color.WHITE, 0.45)
+    val CARD: Color = if (dark) Color(0x1C, 0x23, 0x2B) else Color.WHITE
+    val TEXT: Color = if (dark) Color(0xE6, 0xEC, 0xF1) else Color(0x1F, 0x2D, 0x27)
+    val MUTED: Color = if (dark) Color(0x9A, 0xA8, 0xB4) else Color(0x5F, 0x70, 0x68)
     val RED = Color(0xC6, 0x3D, 0x3D)
     val AMBER = Color(0xF2, 0xA9, 0x3B)
     val BLUE = Color(0x3B, 0x7D, 0xD8)
     val PURPLE = Color(0x7E, 0x57, 0xC2)
-    val BORDER = Color(0xDC, 0xE6, 0xE1)
+    val BORDER: Color = if (dark) Color(0x2C, 0x36, 0x41) else mix(pal.light, Color(0xB8, 0xC4, 0xBE), 0.45)
+
+    private fun mix(a: Color, b: Color, t: Double) = Color(
+        (a.red + (b.red - a.red) * t).toInt(), (a.green + (b.green - a.green) * t).toInt(), (a.blue + (b.blue - a.blue) * t).toInt())
 
     /** Colores para los íconos de programas sin imagen propia. */
     val TILE_COLORS = listOf(GREEN, BLUE, PURPLE, Color(0xE0, 0x6C, 0x4F), Color(0x26, 0x9E, 0xB0), AMBER, Color(0xD8, 0x4E, 0x8A))
@@ -55,6 +77,18 @@ object Theme {
         UIManager.put("OptionPane.background", CARD)
         UIManager.put("Table.selectionBackground", GREEN_LIGHT)
         UIManager.put("Table.selectionForeground", TEXT)
+        for (k in listOf("Label.foreground", "CheckBox.foreground", "RadioButton.foreground", "OptionPane.messageForeground", "TitledBorder.titleColor"))
+            UIManager.put(k, TEXT)
+        if (dark) {
+            for (k in listOf("TextField", "PasswordField", "TextArea", "Table", "List", "ComboBox", "Spinner", "EditorPane", "FormattedTextField")) {
+                UIManager.put("$k.background", CARD); UIManager.put("$k.foreground", TEXT); UIManager.put("$k.caretForeground", TEXT)
+            }
+            for (k in listOf("Viewport.background", "ScrollPane.background", "OptionPane.background", "CheckBox.background", "RadioButton.background",
+                "TableHeader.background", "MenuBar.background", "PopupMenu.background", "Menu.background", "MenuItem.background", "ToolTip.background"))
+                UIManager.put(k, CARD)
+            for (k in listOf("TableHeader.foreground", "Menu.foreground", "MenuItem.foreground", "ToolTip.foreground")) UIManager.put(k, TEXT)
+            UIManager.put("Table.gridColor", BORDER)
+        }
     }
 
     fun font(size: Float, bold: Boolean = false) = Font(FONT, if (bold) Font.BOLD else Font.PLAIN, size.toInt()).deriveFont(size)
@@ -147,6 +181,7 @@ object Theme {
 
     fun field(text: String, columns: Int = 40) = JTextField(text, columns).apply {
         font = font(14f)
+        background = CARD; foreground = TEXT; caretColor = TEXT
         border = BorderFactory.createCompoundBorder(RoundBorder(BORDER), BorderFactory.createEmptyBorder(6, 10, 6, 10))
         maximumSize = Dimension(Int.MAX_VALUE, preferredSize.height + 6)
         alignmentX = 0f
