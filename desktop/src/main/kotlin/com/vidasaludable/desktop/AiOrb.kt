@@ -209,7 +209,7 @@ object AiOrb {
             override fun paintComponent(g: Graphics) {
                 val g2 = g.create() as Graphics2D
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-                g2.color = if (mine) Theme.GREEN_LIGHT else Color(0xEE, 0xE8, 0xFF)
+                g2.color = if (mine) Theme.GREEN_LIGHT else if (Theme.dark) Color(0x2B, 0x2C, 0x48) else Color(0xEE, 0xE8, 0xFF)
                 g2.fillRoundRect(0, 0, width, height, 16, 16)
                 g2.dispose()
                 super.paintComponent(g)
@@ -247,8 +247,13 @@ object AiOrb {
             add(Theme.button("Guardar clave") {
                 val k = String(key.password).trim()
                 if (k.isNotEmpty()) {
-                    if (k.startsWith("sk-ant-")) Config.anthropicKey = k else Config.geminiKey = k
-                    key.text = ""; refreshChat(); bubble("¡Listo! Ya podemos hablar.", mine = false)
+                    key.text = ""
+                    if (k.startsWith("sk-ant-")) { Config.anthropicKey = k; refreshChat(); bubble("¡Listo! Ya podemos hablar.", mine = false) }
+                    else {
+                        bubble("Revisando la clave…", mine = false)
+                        Thread { bubble(try { Gemini.setup(k) } catch (e: Exception) { "No pude comprobar la clave: ${e.message}" }, mine = false) }
+                            .apply { isDaemon = true; start() }
+                    }
                 }
             })
             add(Theme.button("Crear la clave", Theme.Kind.SOFT, Ico.Kind.GLOBE) { Win.openUrl("https://aistudio.google.com/apikey") })
@@ -278,6 +283,9 @@ object AiOrb {
             setState(State.IDLE, "")
         }.apply { isDaemon = true; start() }
     }
+
+    /** Se llama al guardar una clave nueva: empieza la conversación con la IA de esa clave. */
+    fun keyChanged() = SwingUtilities.invokeLater { refreshChat() }
 
     /** Si cambió la clave (de Claude a Gemini o al revés), empieza una conversación nueva con la otra IA. */
     private fun refreshChat() {

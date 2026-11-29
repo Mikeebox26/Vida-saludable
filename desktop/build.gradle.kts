@@ -38,6 +38,8 @@ val writeGoogle by tasks.registering {
     val secret = System.getenv("GOOGLE_CLIENT_SECRET") ?: ""
     val key = System.getenv("YOUTUBE_API_KEY") ?: ""
     val version = System.getenv("VS_VERSION") ?: "0.2.0"
+    val facebook = System.getenv("FACEBOOK_APP_ID") ?: ""
+    inputs.property("facebook", facebook)
     inputs.property("id", id)
     inputs.property("key", key)
     inputs.property("version", version)
@@ -46,7 +48,7 @@ val writeGoogle by tasks.registering {
     doLast {
         val f = googleProps.get().file("google.properties").asFile
         f.parentFile.mkdirs()
-        f.writeText("client_id=$id\nclient_secret=$secret\napi_key=$key\nversion=$version\n")
+        f.writeText("client_id=$id\nclient_secret=$secret\napi_key=$key\nversion=$version\nfacebook_app_id=$facebook\n")
     }
 }
 sourceSets.main { resources.srcDir(writeGoogle) }

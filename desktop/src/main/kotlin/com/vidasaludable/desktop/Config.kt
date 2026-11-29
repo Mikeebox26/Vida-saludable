@@ -45,6 +45,15 @@ object Config {
         get() = (get("palabras") ?: Shared.DEFAULT_KEYWORDS).split(',').map { it.trim() }.filter { it.isNotEmpty() }
         set(v) = set("palabras", v.joinToString(","))
 
+    /** Tema de color de la app ("Verde" por defecto) y modo oscuro. Se aplican al abrir la app. */
+    var themeName: String
+        get() = get("tema_color") ?: "Verde"
+        set(v) = set("tema_color", v)
+
+    var darkMode: Boolean
+        get() = get("modo_oscuro") == "si"
+        set(v) = set("modo_oscuro", if (v) "si" else null)
+
     /** Subtítulos de Crece TV: "" apagados, "es" o "en". Se recuerda la última elección. */
     var subtitles: String
         get() = get("subtitulos") ?: ""
@@ -179,6 +188,14 @@ object Config {
         get() = get("google_correo") ?: ""
         set(v) = set("google_correo", v.ifEmpty { null })
 
+    /** Cuenta de Facebook con la que inició sesión (solo nombre y correo). */
+    var facebookName: String
+        get() = get("facebook_nombre") ?: ""
+        set(v) = set("facebook_nombre", v.ifEmpty { null })
+    var facebookEmail: String
+        get() = get("facebook_correo") ?: ""
+        set(v) = set("facebook_correo", v.ifEmpty { null })
+
     /** Si Google dio permiso de leer el calendario al iniciar sesión. */
     var googleCalendar: Boolean
         get() = get("google_calendario") == "si"
@@ -226,7 +243,7 @@ object Config {
         set(v) = set("respaldo", v)
 
     /** Ajustes que se guardan en la cuenta de Google (no el uso del día ni las claves). */
-    private val BACKUP_KEYS = listOf("pin", "palabras", "sitios", "limites", "agenda_ics", "temas", "inicio_al_encender", "ocultar_escritorio", "canales", "youtube_desvio")
+    private val BACKUP_KEYS = listOf("pin", "palabras", "sitios", "tema_color", "modo_oscuro", "limites", "agenda_ics", "temas", "inicio_al_encender", "ocultar_escritorio", "canales", "youtube_desvio")
 
     @Synchronized fun exportBackup(): String {
         val out = Properties()

@@ -38,6 +38,16 @@ object Win {
     /** Ruta del VidaSaludable.exe instalado (la pone el empaquetador). */
     fun exePath(): String? = System.getProperty("jpackage.app-path")?.takeIf { File(it).exists() }
 
+    /** Cierra y vuelve a abrir la app (para aplicar el tema de colores). Ya corre como administrador. */
+    fun restartApp() {
+        val exe = exePath()
+        if (exe != null) try {
+            ProcessBuilder("cmd", "/c", "timeout /t 2 /nobreak >nul & start \"\" \"$exe\"").start()
+        } catch (e: Exception) { Log.w("reabrir: ${e.message}") }
+        Config.saveUsage()
+        kotlin.system.exitProcess(0)
+    }
+
     /** Se vuelve a abrir pidiendo permiso de administrador (el "¿Desea permitir...?" de Windows). */
     fun relaunchAsAdmin(args: Array<String>): Boolean {
         val exe = exePath() ?: return false

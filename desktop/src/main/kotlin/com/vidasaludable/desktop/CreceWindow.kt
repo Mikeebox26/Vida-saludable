@@ -38,6 +38,10 @@ object CreceWindow {
         val f = frame ?: JFrame("Crece TV").also { fr ->
             fr.iconImages = listOf(draw(16), draw(32), draw(64))
             fr.defaultCloseOperation = WindowConstants.HIDE_ON_CLOSE
+            // Al cerrar Crece TV se cierra el video, salvo que esté en ventana emergente.
+            fr.addWindowListener(object : java.awt.event.WindowAdapter() {
+                override fun windowClosing(e: java.awt.event.WindowEvent) { if (!Player.floating) Player.close() }
+            })
             fr.contentPane = CrecePanel().apply { background = Theme.BG; isOpaque = true; panel = this }
             fr.minimumSize = Dimension(980, 680)
             fr.setSize(1180, 780)

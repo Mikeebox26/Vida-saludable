@@ -113,8 +113,39 @@ object Apps {
      */
     private val ICON_FN get() = """
         Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
-        using System; using System.Drawing; using System.Runtime.InteropServices;
+        using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
+        [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IVsImageFactory { [PreserveSig] int GetImage(VsSize size, int flags, out IntPtr phbm); }
+        [StructLayout(LayoutKind.Sequential)] public struct VsSize { public int cx; public int cy; }
         public static class VsIco {
+          [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+          static extern void SHCreateItemFromParsingName(string path, IntPtr pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid,
+            [MarshalAs(UnmanagedType.Interface)] out IVsImageFactory ppv);
+          [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+          // El mismo ícono que muestra el Explorador (escritorio y menú Inicio), con transparencia.
+          public static bool Shell(string parsing, string png) {
+            IntPtr h = IntPtr.Zero;
+            try {
+              IVsImageFactory f;
+              SHCreateItemFromParsingName(parsing, IntPtr.Zero, new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), out f);
+              var sz = new VsSize(); sz.cx = 96; sz.cy = 96;
+              if (f.GetImage(sz, 0x1 | 0x4, out h) != 0 || h == IntPtr.Zero) return false;
+              using (var bmp = Image.FromHbitmap(h)) {
+                var r = new Rectangle(0, 0, bmp.Width, bmp.Height);
+                var d = bmp.LockBits(r, ImageLockMode.ReadOnly, bmp.PixelFormat);
+                try {
+                  using (var argb = new Bitmap(d.Width, d.Height, d.Stride, PixelFormat.Format32bppArgb, d.Scan0))
+                  using (var copy = new Bitmap(argb)) {
+                    bool any = false;
+                    for (int y = 0; y < copy.Height && !any; y += 4) for (int x = 0; x < copy.Width; x += 4) if (copy.GetPixel(x, y).A != 0) { any = true; break; }
+                    if (!any) return false;
+                    copy.Save(png, ImageFormat.Png);
+                  }
+                } finally { bmp.UnlockBits(d); }
+              }
+              return true;
+            } catch { return false; } finally { if (h != IntPtr.Zero) DeleteObject(h); }
+          }
           [DllImport("user32.dll", CharSet = CharSet.Unicode)]
           static extern uint PrivateExtractIcons(string f, int i, int cx, int cy, IntPtr[] h, int[] id, uint n, uint flags);
           [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
@@ -130,6 +161,14 @@ object Apps {
         }
         '@ -ErrorAction SilentlyContinue
         ${'$'}icoDir = '${iconDir.absolutePath.replace("'", "''")}'
+        function ShellPng(${'$'}parsing) {
+          if (-not ${'$'}parsing) { return '' }
+          ${'$'}key = 'sh' + [BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(${'$'}parsing))).Replace('-', '')
+          ${'$'}png = Join-Path ${'$'}icoDir (${'$'}key + '.png')
+          if (Test-Path -LiteralPath ${'$'}png) { return ${'$'}png }
+          if ([VsIco]::Shell(${'$'}parsing, ${'$'}png)) { return ${'$'}png }
+          return ''
+        }
         function IconPng(${'$'}lnk, ${'$'}target, ${'$'}iconLoc) {
           ${'$'}file = ''; ${'$'}idx = 0
           if (${'$'}iconLoc -and ${'$'}iconLoc -notmatch '^,') {
@@ -219,8 +258,8 @@ object Apps {
               ${'$'}i = ${'$'}info[${'$'}_.Name.ToLower()]
               ${'$'}lnk = ''; ${'$'}target = ''; ${'$'}icon = ''; ${'$'}folder = ''
               if (${'$'}i) { ${'$'}lnk = ${'$'}i[0]; ${'$'}target = ${'$'}i[1]; ${'$'}icon = ${'$'}i[2]; ${'$'}folder = ${'$'}i[3] }
-              ${'$'}png = ''
-              if (${'$'}lnk) { ${'$'}png = IconPng ${'$'}lnk ${'$'}target ${'$'}icon }
+              ${'$'}png = ShellPng ('shell:AppsFolder\' + ${'$'}_.AppID)
+              if (-not ${'$'}png -and ${'$'}lnk) { ${'$'}png = IconPng ${'$'}lnk ${'$'}target ${'$'}icon }
               'APP|' + ${'$'}_.Name + '|' + ${'$'}_.AppID + '|' + ${'$'}target + '|' + (Logo ${'$'}_.AppID) + '|' + ${'$'}png + '|' + ${'$'}folder + '|' + ${'$'}lnk
             }
         """.trimIndent()
@@ -261,7 +300,9 @@ object Apps {
               Get-ChildItem -Path ${'$'}d -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {
                 ${'$'}t = ''; ${'$'}ic = ''
                 try { ${'$'}sc = ${'$'}sh.CreateShortcut(${'$'}_.FullName); ${'$'}t = ${'$'}sc.TargetPath; ${'$'}ic = ${'$'}sc.IconLocation } catch {}
-                'LNK|' + ${'$'}_.BaseName + '|' + ${'$'}_.FullName + '|' + ${'$'}t + '|' + (IconPng ${'$'}_.FullName ${'$'}t ${'$'}ic)
+                ${'$'}png = ShellPng ${'$'}_.FullName
+                if (-not ${'$'}png) { ${'$'}png = IconPng ${'$'}_.FullName ${'$'}t ${'$'}ic }
+                'LNK|' + ${'$'}_.BaseName + '|' + ${'$'}_.FullName + '|' + ${'$'}t + '|' + ${'$'}png
               }
             }
         """.trimIndent()
