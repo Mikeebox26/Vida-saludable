@@ -16,6 +16,8 @@ dependencies {
     implementation(project(":core"))
     // Para saber qué ventana está al frente y cuánto lleva el usuario sin tocar el teclado.
     implementation("net.java.dev.jna:jna-platform:5.14.0")
+    // La esfera de IA habla con Claude (SDK oficial de Anthropic).
+    implementation("com.anthropic:anthropic-java:3.3.0")
 }
 
 application {

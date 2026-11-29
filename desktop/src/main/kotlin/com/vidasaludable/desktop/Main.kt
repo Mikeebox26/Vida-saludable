@@ -86,6 +86,7 @@ fun main(args: Array<String>) {
         if ("--crece" in args) CreceWindow.open()
         else if (!background && Config.hasPin) w.showWindow()
         Tray.install { w.showWindow() }
+        if (Config.showOrb) AiOrb.show()
         Thread({
             while (true) {
                 try {

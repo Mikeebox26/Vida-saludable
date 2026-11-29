@@ -188,7 +188,10 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         val c = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         c.add(javax.swing.JCheckBox("Mostrar el escritorio Vida Saludable al encender el computador", Config.launcherOnStart).apply {
             isOpaque = false; foreground = Theme.TEXT; font = Theme.font(14f); alignmentX = 0f
-            addActionListener { Config.launcherOnStart = isSelected }
+            addActionListener {
+                Config.launcherOnStart = isSelected
+                if (!isSelected) Thread { desktop?.windowsIcons(true) }.start()
+            }
         })
         c.add(Theme.gap(10))
         c.add(row(
@@ -196,6 +199,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             Theme.button("Abrir Crece TV", Theme.Kind.BLUE) { CreceWindow.open() },
             Theme.button("Todos los programas", Theme.Kind.SOFT) { AllPrograms.open() },
             Theme.button("Actualizar íconos", Theme.Kind.SOFT) { desktop?.reload() },
+            Theme.button("Cambiar fondo", Theme.Kind.SOFT) { desktop?.chooseWallpaper() },
         ))
         p.add(c)
         return scroll(p)
@@ -239,16 +243,35 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
 
         val words = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
         words.add(Theme.label("Palabras prohibidas extra", 17f, Theme.GREEN_DARK, bold = true))
-        words.add(Theme.text("Además de las que la app ya reconoce (con tildes, números o letras separadas). Agregar es libre; quitar pide PIN."))
-        val field = Theme.field(Config.keywords.joinToString(", "))
+        words.add(Theme.text("Además de las que la app ya reconoce (con tildes, números o letras separadas). No se muestran en pantalla " +
+            "para no tenerlas a la vista. Agregar es libre; verlas o quitarlas pide PIN."))
+        val count = Theme.label("", 13f, Theme.MUTED)
+        fun refreshCount() { count.text = "${Config.keywords.size} palabras guardadas (ocultas)" }
+        refreshCount()
+        words.add(count)
+        words.add(Theme.gap(6))
+        val field = javax.swing.JPasswordField(30).apply { font = Theme.font(15f); alignmentX = 0f; echoChar = '•'
+            maximumSize = Dimension(Int.MAX_VALUE, 38) }
+        words.add(Theme.label("Nuevas palabras, separadas por comas (se escriben ocultas):", 13f, Theme.MUTED))
         words.add(field)
         words.add(Theme.gap(8))
-        words.add(row(Theme.button("Guardar palabras") {
-            val new = field.text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-            if (!new.containsAll(Config.keywords) && !Pin.ask(this, "PIN para quitar palabras")) return@button
-            Config.keywords = new
-            JOptionPane.showMessageDialog(this, "Listo.")
-        }))
+        words.add(row(
+            Theme.button("Agregar") {
+                val add = String(field.password).split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+                field.text = ""
+                if (add.isNotEmpty()) { Config.keywords = (Config.keywords + add).distinct(); refreshCount() }
+            },
+            Theme.button("Ver o quitar (pide PIN)", Theme.Kind.SOFT) {
+                if (!Pin.ask(this, "PIN para ver o quitar palabras")) return@button
+                val area = javax.swing.JTextArea(Config.keywords.joinToString(", "), 6, 40).apply { lineWrap = true; wrapStyleWord = true }
+                val ok = JOptionPane.showConfirmDialog(this, javax.swing.JScrollPane(area), "Palabras prohibidas",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+                if (ok == JOptionPane.OK_OPTION) {
+                    Config.keywords = area.text.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()
+                    refreshCount()
+                }
+            },
+        ))
         p.add(words)
         p.add(Theme.gap(14))
         p.add(Theme.text(
@@ -461,7 +484,20 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         ai.add(Theme.text("Conecta la app de escritorio de Claude (claude.ai/download) para pedirle por chat que abra programas, busque en Crece TV, " +
             "lea tu agenda, ponga límites más estrictos o active el modo investigación. Claude nunca puede apagar la protección, " +
             "subir ni quitar límites, activar incógnito ni desinstalar: eso sigue pidiendo tu PIN."))
-        ai.add(row(Theme.button("Conectar con Claude") {
+        ai.add(Theme.gap(6))
+        ai.add(javax.swing.JCheckBox("Mostrar la esfera de IA abajo a la derecha (escribir o hablar en vivo)", Config.showOrb).apply {
+            isOpaque = false; foreground = Theme.TEXT; font = Theme.font(13f); alignmentX = 0f
+            addActionListener { Config.showOrb = isSelected; if (isSelected) AiOrb.show() else AiOrb.hide() }
+        })
+        val aiKey = javax.swing.JPasswordField(30).apply { font = Theme.font(14f); alignmentX = 0f; maximumSize = Dimension(Int.MAX_VALUE, 36) }
+        ai.add(Theme.label("Clave de API de Anthropic para la esfera (console.anthropic.com, se paga por uso)" +
+            if (Config.anthropicKey.isNotBlank()) " · guardada" else "", 13f, Theme.MUTED))
+        ai.add(aiKey)
+        ai.add(Theme.gap(6))
+        ai.add(row(Theme.button("Guardar clave", Theme.Kind.SOFT) {
+            val k = String(aiKey.password).trim()
+            if (k.isNotEmpty()) { Config.anthropicKey = k; aiKey.text = ""; JOptionPane.showMessageDialog(this, "Clave guardada.") }
+        }, Theme.button("Conectar con Claude") {
             Thread {
                 val msg = try { McpServer.connectClaudeDesktop() } catch (e: Exception) { "No se pudo: ${e.message}" }
                 SwingUtilities.invokeLater { JOptionPane.showMessageDialog(this, msg) }

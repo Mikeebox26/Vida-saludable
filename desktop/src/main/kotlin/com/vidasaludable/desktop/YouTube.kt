@@ -11,18 +11,98 @@ import java.net.URLEncoder
  */
 object YouTube {
 
-    class Video(val id: String, val title: String, val channel: String, val thumb: String)
+    class Video(val id: String, val title: String, val channel: String, val thumb: String,
+                val length: String = "", val views: String = "", val seconds: Int = 0)
 
-    val canSearch get() = Google.youtubeKey.isNotBlank() || Google.signedIn
+    /** Ya no hace falta la sesión de Google: la búsqueda funciona sola. */
+    val canSearch get() = true
+    private val canApi get() = Google.youtubeKey.isNotBlank() || Google.signedIn
 
-    /** [long] = más de 20 minutos; si no, entre 4 y 20 minutos. */
-    fun search(query: String, long: Boolean = false): List<Video> {
+    /**
+     * Busca videos. Primero sin cuenta (el buscador público de YouTube en modo restringido); si falla y hay
+     * sesión de Google o clave de API, usa la API oficial con búsqueda segura estricta.
+     * Nunca devuelve Shorts (menos de 3 minutos) ni títulos sexuales. [long] = solo más de 20 minutos.
+     */
+    fun search(query: String, long: Boolean = false, recent: Boolean = false): List<Video> {
+        val found = try { searchPublic(query, long, recent) } catch (e: Exception) {
+            Log.w("Crece TV: búsqueda pública falló: ${e.message}")
+            if (!canApi) throw e
+            searchApi(query, long)
+        }
+        return found.filter { !ExplicitText.isExplicit(it.title + " " + it.channel, Config.keywords) }
+    }
+
+    // ---------- Búsqueda pública (sin cuenta) ----------
+
+    private const val CLIENT_VERSION = "2.20241126.01.00"
+
+    private fun searchPublic(query: String, long: Boolean, recent: Boolean): List<Video> {
+        // EgIQAQ = solo videos; EgQQARgC = videos de más de 20 minutos; CAISAhAB = solo videos, los más recientes primero.
+        val params = when { recent -> "CAISAhAB"; long -> "EgQQARgC"; else -> "EgIQAQ%3D%3D" }
+        val body = "{\"context\":{\"client\":{\"clientName\":\"WEB\",\"clientVersion\":\"$CLIENT_VERSION\",\"hl\":\"es\",\"gl\":\"CO\"}}," +
+            "\"query\":${Json.quote(query)},\"params\":\"${java.net.URLDecoder.decode(params, "UTF-8")}\"}"
+        val c = java.net.URI("https://www.youtube.com/youtubei/v1/search?prettyPrint=false").toURL().openConnection() as java.net.HttpURLConnection
+        c.requestMethod = "POST"
+        c.doOutput = true
+        c.connectTimeout = 15000; c.readTimeout = 20000
+        c.setRequestProperty("Content-Type", "application/json")
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+        c.setRequestProperty("X-YouTube-Client-Name", "1")
+        c.setRequestProperty("X-YouTube-Client-Version", CLIENT_VERSION)
+        // f2=8000000 = modo restringido de YouTube (además, el DNS de la app ya manda a restrict.youtube.com).
+        c.setRequestProperty("Cookie", "PREF=f2=8000000&hl=es")
+        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        if (c.responseCode != 200) throw RuntimeException("YouTube respondió ${c.responseCode}")
+        val text = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        return parsePublic(text, long)
+    }
+
+    /** Lee los "videoRenderer" de la respuesta (los Shorts vienen en otros bloques y se ignoran). */
+    fun parsePublic(text: String, long: Boolean = false): List<Video> {
+        val out = mutableListOf<Video>()
+        fun runs(o: Any?): String {
+            val m = o as? Map<*, *> ?: return ""
+            (m["simpleText"] as? String)?.let { return it }
+            return (m["runs"] as? List<*>)?.joinToString("") { ((it as? Map<*, *>)?.get("text") as? String).orEmpty() }.orEmpty()
+        }
+        fun walk(o: Any?) {
+            when (o) {
+                is Map<*, *> -> {
+                    val v = o["videoRenderer"] as? Map<*, *>
+                    if (v != null) {
+                        val id = v["videoId"] as? String
+                        val length = runs(v["lengthText"])
+                        val secs = seconds(length)
+                        val minSecs = if (long) 20 * 60 else 3 * 60
+                        if (id != null && secs >= minSecs)
+                            out += Video(id, runs(v["title"]), runs(v["ownerText"]).ifBlank { runs(v["longBylineText"]) },
+                                "https://i.ytimg.com/vi/$id/mqdefault.jpg", length,
+                                listOf(runs(v["shortViewCountText"]).ifBlank { runs(v["viewCountText"]) }, runs(v["publishedTimeText"]))
+                                    .filter { it.isNotBlank() }.joinToString(" · "), secs)
+                    }
+                    o.values.forEach { walk(it) }
+                }
+                is List<*> -> o.forEach { walk(it) }
+            }
+        }
+        walk(Json.parse(text))
+        return out.distinctBy { it.id }
+    }
+
+    /** "1:02:03" → 3723 segundos; vacío (en vivo) → 0. */
+    fun seconds(length: String): Int =
+        length.split(":").mapNotNull { it.trim().toIntOrNull() }.takeIf { it.isNotEmpty() && length.isNotBlank() }
+            ?.fold(0) { acc, n -> acc * 60 + n } ?: 0
+
+    // ---------- API oficial (con sesión de Google o clave) ----------
+
+    private fun searchApi(query: String, long: Boolean): List<Video> {
         val params = "part=snippet&type=video&maxResults=24&safeSearch=strict&videoEmbeddable=true" +
             "&relevanceLanguage=es&videoDuration=${if (long) "long" else "medium"}&q=" + URLEncoder.encode(query, "UTF-8")
         val key = Google.youtubeKey
         val text = if (key.isNotBlank()) Google.get("https://www.googleapis.com/youtube/v3/search?$params&key=$key", null)
         else Google.get("https://www.googleapis.com/youtube/v3/search?$params", Google.accessToken())
-        return parse(text).filter { !ExplicitText.isExplicit(it.title + " " + it.channel, Config.keywords) }
+        return parse(text)
     }
 
     private fun parse(text: String): List<Video> =
@@ -30,9 +110,7 @@ object YouTube {
             val id = Google.json(item, "videoId") ?: return@mapNotNull null
             val title = Google.json(item, "title") ?: ""
             val channel = Google.json(item, "channelTitle") ?: ""
-            val thumb = Regex("\"medium\"\\s*:\\s*\\{\\s*\"url\"\\s*:\\s*\"([^\"]+)\"").find(item)?.groupValues?.get(1)
-                ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg"
-            Video(id, unescape(title), unescape(channel), thumb)
+            Video(id, unescape(title), unescape(channel), "https://i.ytimg.com/vi/$id/mqdefault.jpg")
         }
 
     private fun unescape(s: String) = s.replace("\\\"", "\"").replace("&quot;", "\"").replace("&#39;", "'")
@@ -44,13 +122,15 @@ object YouTube {
         .map { File(it, "Microsoft\\Edge\\Application\\msedge.exe") }.firstOrNull { it.exists() }?.absolutePath
 
     /** Abre el video en una ventana limpia (Edge en modo app, sin barra ni recomendaciones de inicio). */
-    fun play(v: Video) {
-        val url = "https://www.youtube.com/embed/${v.id}?autoplay=1&rel=0&modestbranding=1"
+    fun play(v: Video, area: java.awt.Rectangle? = null) {
+        val url = "https://www.youtube.com/embed/${v.id}?autoplay=1&rel=0&modestbranding=1&iv_load_policy=3&playsinline=1"
         val edge = edge()
         if (!Win.isWindows || edge == null) { Win.openUrl("https://www.youtube.com/watch?v=${v.id}"); return }
         // La app corre como administrador: el video se abre como usuario normal.
         val cmd = File(Config.dir, "ver-video.cmd")
-        cmd.writeText("@start \"\" \"$edge\" --app=\"$url\" --window-size=1100,680\r\n")
+        // El reproductor se coloca justo encima de la ventana de Crece TV, para que se sienta dentro del programa.
+        val place = if (area != null) "--window-position=${area.x},${area.y} --window-size=${area.width},${area.height}" else "--window-size=1100,680"
+        cmd.writeText("@start \"\" \"$edge\" --app=\"$url\" $place\r\n")
         Win.run("runas", "/trustlevel:0x20000", "cmd /c ${cmd.absolutePath}", timeoutSec = 15)
     }
 
