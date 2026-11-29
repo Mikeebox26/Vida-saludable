@@ -229,11 +229,6 @@ object Config {
         get() = get("youtube_desvio") != "no"
         set(v) = set("youtube_desvio", if (v) "si" else "no")
 
-    /** Token de GitHub de solo lectura para bajar actualizaciones (el repositorio es privado). */
-    var githubToken: String
-        get() = get("github_token") ?: ""
-        set(v) = set("github_token", v.trim().ifEmpty { null })
-
     var autoUpdate: Boolean
         get() = get("auto_actualizar") != "no"
         set(v) = set("auto_actualizar", if (v) "si" else "no")

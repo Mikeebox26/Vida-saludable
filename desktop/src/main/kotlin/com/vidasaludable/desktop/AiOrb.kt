@@ -235,8 +235,13 @@ object AiOrb {
         SwingUtilities.invokeLater { scroll.verticalScrollBar.value = scroll.verticalScrollBar.maximum }
     }
 
+    private var keyCard: JPanel? = null
+
+    /** Tarjeta para pegar la clave: una sola vez en la conversación (antes se repetía en cada mensaje). */
     private fun showKeyCard() {
+        keyCard?.let { if (it.parent === messages) { scroll.verticalScrollBar.value = scroll.verticalScrollBar.maximum; return } }
         val card = JPanel().apply { isOpaque = false; layout = BoxLayout(this, BoxLayout.Y_AXIS); alignmentX = 0f }
+        keyCard = card
         card.add(Theme.text("Para conversar necesito una clave de Gemini (Google AI Studio). Créala gratis en " +
             "aistudio.google.com/apikey con tu cuenta de Google y pégala aquí. Queda guardada cifrada solo en este computador."))
         val key = JPasswordField(22).apply { font = Theme.font(14f); maximumSize = Dimension(Int.MAX_VALUE, 36); alignmentX = 0f }
