@@ -62,7 +62,7 @@ object AiOrb {
             val v = Gemini.VOICES.getOrNull(selectedIndex)?.first ?: return@addActionListener
             if (v == Config.aiVoice) return@addActionListener
             Config.aiVoice = v
-            if (Ai.usesGemini) Thread { Gemini.speech("Hola, así suena mi voz.")?.let { Mic.play(it) } }.apply { isDaemon = true; start() }
+            Thread { Mic.stop(); Voice.stop(); speakOnce("Hola, así suena mi voz.") }.apply { isDaemon = true; start() }
         }
     }
 
@@ -386,6 +386,12 @@ object AiOrb {
     }
 
     /** Habla con la voz natural de Gemini; si no se puede, con la voz de Windows. */
+    /** Una frase corta con la voz elegida (para probar la voz al cambiarla). */
+    private fun speakOnce(text: String) {
+        val a = if (Ai.usesGemini && Config.aiVoice != Gemini.WINDOWS_VOICE) Gemini.speech(text) else null
+        if (a != null) Mic.play(a.pcm, a.rate) else Voice.sayAndWait(text)
+    }
+
     private val voicePool = java.util.concurrent.Executors.newFixedThreadPool(2) { r -> Thread(r, "voz-gemini").apply { isDaemon = true } }
 
     /**
@@ -395,14 +401,14 @@ object AiOrb {
     private fun speak(text: String) {
         val clean = text.replace(Regex("[*_#`>]+"), "").trim()
         if (clean.isEmpty()) return
-        if (Ai.usesGemini && Config.aiNaturalVoice) {
+        if (Ai.usesGemini && Config.aiNaturalVoice && Config.aiVoice != Gemini.WINDOWS_VOICE) {
             val chunks = Gemini.speechChunks(clean)
-            val audio = chunks.map { c -> voicePool.submit<ByteArray?> { Gemini.speech(c) } }
+            val audio = chunks.map { c -> voicePool.submit<Gemini.Audio?> { Gemini.speech(c) } }
             for ((i, f) in audio.withIndex()) {
                 if (!live) { audio.drop(i).forEach { it.cancel(true) }; return }
-                val pcm = try { f.get(30, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null }
+                val a = try { f.get(30, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null }
                 if (!live) { audio.drop(i + 1).forEach { it.cancel(true) }; return }
-                if (pcm != null) Mic.play(pcm) else Voice.sayAndWait(chunks[i])
+                if (a != null) Mic.play(a.pcm, a.rate) else Voice.sayAndWait(chunks[i])
             }
             return
         }
@@ -460,6 +466,8 @@ object AiOrb {
                 if (!live) break
                 setState(State.SPEAKING, "Hablando…")
                 speak(reply.text)
+                // Pausa corta: así el micrófono no recoge el final de la propia voz (eco).
+                Thread.sleep(400)
             }
         }.apply { isDaemon = true; start() }
     }
