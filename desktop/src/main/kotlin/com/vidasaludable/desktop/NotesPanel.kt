@@ -107,6 +107,9 @@ class NotesPanel : JPanel(BorderLayout()) {
         return (Agenda.calendar + Agenda.upcoming).distinctBy { it.key }.filter { it.begin < end && it.end > start }.sortedBy { it.begin }
     }
 
+    /** Muestra un día (cuando el asistente abre Notas en una fecha). */
+    fun showDay(d: LocalDate) { day = d; reload() }
+
     fun reload() {
         dayLabel.text = Notes.dayName(day).replaceFirstChar { it.uppercase() }
         aiText.text = ""

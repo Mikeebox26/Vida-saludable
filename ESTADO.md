@@ -85,6 +85,15 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Colores del tema también en el escritorio propio (por defecto los colores del tema; menú: imagen propia o fondo de
   Windows), el menú lateral y las alarmas.
 
+## Notas como app propia (2026-12-01, pedido de Mateo)
+- Notas ya no es una sección de la ventana principal: es una app de Vida Saludable como Crece TV (NotesWindow.kt): su
+  ventana "Notas", ícono amarillo de libreta en el escritorio propio y en el menú del escritorio ("Abrir Notas").
+  Dentro: NotesPanel (día a día, agenda del día, notas con hora y check, "Organizar mi día con IA"). Las notas siguen
+  siendo de cada perfil.
+- Idea de fondo de Mateo: Vida Saludable es un entorno donde la IA puede usar todas las apps internas. El asistente:
+  `abrir` (notas/crece/...), `abrir_notas` (en una fecha), `crear_nota` con `mostrar=si` abre la app en ese día; la
+  ventana se refresca sola cuando la IA cambia notas.
+
 ## Voz: frase repetida y ruido de radio (2026-12-01, reportado en v0.2.122)
 - Causa probable: la instrucción larga de acento se mandaba antes de cada frase y la voz nueva de Gemini la leía en voz
   alta (frase repetida); y el audio se tocaba siempre como PCM a 24 kHz sin mirar su tipo (si llega otro formato o

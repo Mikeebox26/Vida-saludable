@@ -97,6 +97,7 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         val menu = JPopupMenu().apply {
             add(JMenuItem("Abrir Vida Saludable (ajustes)").apply { addActionListener { openSettings() } })
             add(JMenuItem("Abrir Crece TV").apply { addActionListener { CreceWindow.open() } })
+            add(JMenuItem("Abrir Notas").apply { addActionListener { NotesWindow.open() } })
             add(JMenuItem("Actualizar íconos").apply { addActionListener { reload() } })
             add(JMenuItem("Buscar actualizaciones de Vida Saludable").apply { addActionListener { Updater.checkFromButton(this@DesktopWindow) } })
             addSeparator()
@@ -319,9 +320,10 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
                 Item("Crece TV", { null }, CreceWindow.draw(48), Theme.PURPLE, { Config.researchMode && Config.protectionOn }) {
                     CreceWindow.open()
                 },
+                Item("Notas", { null }, NotesWindow.draw(48), Theme.AMBER, { false }) { NotesWindow.open() },
                 Item("Asistente IA", { null }, AiOrb.iconImage(48), Theme.PURPLE, { false }) { AiOrb.openFromDesktop() },
             )
-            val seen = mutableSetOf("vida saludable", "crece tv", "asistente ia")
+            val seen = mutableSetOf("vida saludable", "crece tv", "notas", "asistente ia")
             fun color(n: String) = Theme.TILE_COLORS[Math.floorMod(n.hashCode(), Theme.TILE_COLORS.size)]
             for (s in shortcuts) {
                 if (s.isYoutube || !seen.add(s.name.lowercase())) continue // YouTube se reemplaza por Crece TV
