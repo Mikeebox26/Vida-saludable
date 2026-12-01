@@ -140,10 +140,17 @@ object Google {
     val youtubeKey get() = Config.youtubeKey.ifEmpty { built.getProperty("api_key", "") }
 
     fun accessToken(): String {
-        val r = post("https://oauth2.googleapis.com/token", form(
-            "client_id" to clientId, "client_secret" to clientSecret, "refresh_token" to Config.googleRefreshToken,
-            "grant_type" to "refresh_token",
-        ))
+        val r = try {
+            post("https://oauth2.googleapis.com/token", form(
+                "client_id" to clientId, "client_secret" to clientSecret, "refresh_token" to Config.googleRefreshToken,
+                "grant_type" to "refresh_token",
+            ))
+        } catch (e: Exception) {
+            // Permiso vencido o quitado (p. ej. desde myaccount.google.com): se cierra la sesión para que
+            // la app vuelva a mostrar "Iniciar con Google" en vez de fallar en silencio.
+            if (e.message.orEmpty().contains("expired", true) || e.message.orEmpty().contains("revoked", true)) signOut()
+            throw IllegalStateException("Vuelve a iniciar sesión con Google.", e)
+        }
         return json(r, "access_token") ?: error("Vuelve a iniciar sesión con Google.")
     }
 
