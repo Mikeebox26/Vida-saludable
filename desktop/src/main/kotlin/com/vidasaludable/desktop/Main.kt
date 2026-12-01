@@ -80,6 +80,7 @@ fun main(args: Array<String>) {
         w.desktop = desk
         UiHooks.openSettings = { SwingUtilities.invokeLater { w.showWindow() } }
         UiHooks.showDesktop = { SwingUtilities.invokeLater { desk.showDesktop() } }
+        UiHooks.openSection = { key -> SwingUtilities.invokeLater { w.showWindow(); w.openSection(key) } }
         // Lo primero: iniciar sesión (correo y contraseña, o Google).
         if (!background && Welcome.needed) Welcome.show(null)
         if (!Config.hasPin) {

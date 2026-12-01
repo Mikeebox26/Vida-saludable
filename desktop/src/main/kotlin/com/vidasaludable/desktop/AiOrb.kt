@@ -219,7 +219,8 @@ object AiOrb {
         f.contentPane = root
         f.setSize(410, 580)
         bubble("¡Hola! Cuéntame en qué andas. Puedes escribirme o tocar \"Hablar en vivo\" y charlamos por voz. " +
-            "Puedo buscar en internet y mostrarte aquí lo que encuentre, abrir tus programas, leerte la agenda y, si me dejas, " +
+            "Puedo buscar en internet, abrir Crece TV y otras partes de Vida Saludable, hacer búsquedas en Brave o Chrome, " +
+            "abrir tus programas, leerte la agenda y, si me dejas, " +
             "mirar tu pantalla para ayudarte con lo que tengas abierto.", mine = false)
         return f
     }
@@ -343,7 +344,12 @@ object AiOrb {
     private fun ask(t: String): Ai.Reply = try {
         refreshChat()
         chat.send(t, screenshot()) { tool ->
-            setState(State.THINKING, if (tool == "buscar_web") "Buscando en internet…" else "Usando: ${tool.replace('_', ' ')}…")
+            setState(State.THINKING, when (tool) {
+                "buscar_web" -> "Buscando en internet…"
+                "buscar_en_navegador", "abrir_pagina" -> "Abriendo el navegador…"
+                "abrir" -> "Abriendo…"
+                else -> "Usando: ${tool.replace('_', ' ')}…"
+            })
         }
     } catch (e: Exception) {
         Log.w("IA: ${e.javaClass.simpleName} ${e.message}")
@@ -357,11 +363,25 @@ object AiOrb {
     }
 
     /** Habla con la voz natural de Gemini; si no se puede, con la voz de Windows. */
+    private val voicePool = java.util.concurrent.Executors.newFixedThreadPool(2) { r -> Thread(r, "voz-gemini").apply { isDaemon = true } }
+
+    /**
+     * Habla frase por frase: mientras suena la primera ya se está preparando la siguiente, así la voz empieza
+     * mucho antes. Si un trozo no llega, ese trozo se dice con la voz de Windows.
+     */
     private fun speak(text: String) {
         val clean = text.replace(Regex("[*_#`>]+"), "").trim()
+        if (clean.isEmpty()) return
         if (Ai.usesGemini && Config.aiNaturalVoice) {
-            val pcm = Gemini.speech(clean)
-            if (pcm != null) { Mic.play(pcm); return }
+            val chunks = Gemini.speechChunks(clean)
+            val audio = chunks.map { c -> voicePool.submit<ByteArray?> { Gemini.speech(c) } }
+            for ((i, f) in audio.withIndex()) {
+                if (!live) { audio.drop(i).forEach { it.cancel(true) }; return }
+                val pcm = try { f.get(30, java.util.concurrent.TimeUnit.SECONDS) } catch (e: Exception) { null }
+                if (!live) { audio.drop(i + 1).forEach { it.cancel(true) }; return }
+                if (pcm != null) Mic.play(pcm) else Voice.sayAndWait(chunks[i])
+            }
+            return
         }
         Voice.sayAndWait(clean)
     }

@@ -109,6 +109,9 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
     }
 
 
+    /** Para el asistente: muestra una sección del menú (inicio, proteccion, uso, agenda, cuenta). */
+    fun openSection(key: String) { if (navItems.any { it.key == key }) select(key) }
+
     private fun select(key: String) {
         cards.show(content, key)
         navItems.forEach { it.selected = it.key == key; it.repaint() }

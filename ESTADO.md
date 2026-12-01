@@ -57,6 +57,24 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Colores del tema también en el escritorio propio (por defecto los colores del tema; menú: imagen propia o fondo de
   Windows), el menú lateral y las alarmas.
 
+## Gemini 404, rapidez y acciones de la IA (2026-12-01, pedido de Mateo)
+- **Causa del 404**: Google apagó los Gemini 2.0 (1 jun 2026) y desde el 18 sep 2026 los 2.5 solo sirven a quien ya los
+  usaba; a una clave nueva le responden 404. La lista fija de modelos (2.5/2.0) terminaba en 404. Ahora `Gemini.kt` lee
+  la lista de modelos de la clave (ListModels, una vez) y elige el Flash más nuevo (p. ej. gemini-3.8-flash o
+  gemini-flash-latest); para transcribir y buscar usa el Flash-Lite más nuevo. Un modelo que da 404 se anota y no se
+  vuelve a probar; si todos fallan se informa "saturado" antes que 404 y se relee la lista una vez.
+- **Rapidez**: en Gemini 3+ se pide `thinkingLevel: minimal` (2.5: `thinkingBudget 0`; si el modelo no lo acepta se
+  repite sin él), sin temperatura en 3+, respuestas de 1024 tokens, transcripción y búsqueda con Flash-Lite, el
+  micrófono corta tras 0,85 s de silencio (antes 1,1 s), ya no se pierden intentos con modelos muertos, y la voz
+  natural (Flash-Lite TTS primero) se pide frase por frase: suena la primera mientras se prepara la siguiente.
+- **Acciones nuevas** (Assistant.kt, Browser.kt): `abrir` entiende Crece TV ("crecer tv"), escritorio, programas,
+  protección, uso del tiempo, agenda y configuración (abre esa sección de la ventana principal);
+  `buscar_en_navegador` abre Brave, Chrome o Edge con Google + SafeSearch; `abrir_pagina` abre una dirección.
+  Respetan los filtros: búsquedas sexuales y sitios bloqueados no se abren, y en modo investigación no se abre
+  entretenimiento. El navegador se lanza a través del Explorador (archivo abrir-navegador.cmd en
+  C:\ProgramData\VidaSaludable) para que no corra como administrador.
+- La IA sigue existiendo solo en Windows (el celular no tiene asistente).
+
 ## Gemini saturado (2026-11-29)
 
 - Con v0.2.103 Gemini respondía "alta demanda" (503/429). Ahora `Gemini.generate` reintenta el modelo elegido,
