@@ -56,11 +56,15 @@ object Player {
     val title get() = current?.title.orEmpty()
 
     /** El texto del subtítulo que toca ahora (vacío si no hay). */
-    fun subtitleNow(): String {
-        val c = cues ?: return ""
-        if (Config.subtitles.isBlank() || current == null) return ""
+    fun subtitleNow(): String = subtitleWord().first
+
+    /** El texto que toca ahora y cuál de sus palabras se está diciendo (para pintarla de color). */
+    fun subtitleWord(): Pair<String, Int> {
+        val c = cues ?: return "" to -1
+        if (Config.subtitles.isBlank() || current == null) return "" to -1
         val ms = timeMs + if (paused) 0 else (System.currentTimeMillis() - timeAt).coerceAtMost(1500)
-        return Captions.at(c, ms)
+        val cue = Captions.cueAt(c, ms) ?: return "" to -1
+        return cue.words.joinToString(" ") to cue.wordAt(ms)
     }
 
     @Synchronized private fun start(): Int {
@@ -157,8 +161,7 @@ object Player {
             val c = Captions.load(v.id, lang)
             if (cuesFor != key) return@Thread
             cues = c
-            // Si YouTube no dio el texto, que se vean dentro del video para no quedarse sin subtítulos.
-            if (c == null) { subsInVideo = true; seq++ }
+            // Los subtítulos de YouTube nunca se ven dentro del video: solo los propios, debajo.
         }, "subtitulos").apply { isDaemon = true; start() }
     }
 

@@ -219,3 +219,9 @@ Antes de cada tarea nueva, analizar el código de la versión actual (main y úl
 - Causa probable: el reproductor usa un perfil propio de Edge sin "historial" de reproducción, y Edge no deja que un video suene solo sin un clic; YouTube entonces no arranca o arranca en silencio.
 - Arreglo: Edge se abre con `--autoplay-policy=no-user-gesture-required` (y sin pausar medios en segundo plano); el reproductor quita el silencio y pone volumen al 100 al empezar; si a los 3 s no arrancó, muestra el botón grande "Toca para reproducir"; si YouTube no deja ver un video fuera de su página, avisa y pasa al siguiente.
 - Para que tome las opciones nuevas, el reproductor de Edge debe cerrarse y abrirse de nuevo (basta reiniciar la app tras actualizar).
+
+### Crece TV: subtítulos propios con letras de colores (2026-12-01)
+- Los subtítulos ya no se ven nunca dentro del video (se quitó el respaldo de YouTube dentro del reproductor).
+- Se dibujan en la app, debajo del video (panel de Crece TV) y debajo de la ventana emergente: letras blancas gruesas (Segoe UI Black) con contorno negro y sombra, sin recuadro, hasta dos líneas.
+- La palabra que se está diciendo va en color (amarillo, verde, azul o naranja según la frase). Usa los tiempos por palabra de los subtítulos automáticos; si no hay, reparte la frase parejo.
+- El texto sigue saliendo de los subtítulos del video (de ahí sale lo que se dice); si un video no tiene, no se muestra nada.

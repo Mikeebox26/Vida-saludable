@@ -10,7 +10,17 @@ import java.net.URI
  */
 object Captions {
 
-    class Cue(val start: Long, val end: Long, val text: String)
+    /** Una frase. [times] = cuándo empieza cada palabra (si YouTube lo da); si no, se reparten parejo. */
+    class Cue(val start: Long, val end: Long, val text: String, val times: List<Long> = emptyList()) {
+        val words: List<String> = text.split(' ').filter { it.isNotEmpty() }
+        /** La palabra que se está diciendo en el segundo [ms]. */
+        fun wordAt(ms: Long): Int {
+            if (words.isEmpty()) return -1
+            if (times.size == words.size) return times.indexOfLast { it <= ms }.coerceAtLeast(0)
+            val span = (end - start).coerceAtLeast(1)
+            return (((ms - start) * words.size) / span).toInt().coerceIn(0, words.size - 1)
+        }
+    }
 
     private val cache = mutableMapOf<String, List<Cue>?>()
 
@@ -106,12 +116,18 @@ object Captions {
                 val m = e as? Map<*, *> ?: return@mapNotNull null
                 val start = (m["tStartMs"] as? Number)?.toLong() ?: return@mapNotNull null
                 val dur = (m["dDurationMs"] as? Number)?.toLong() ?: 0L
-                val words = (m["segs"] as? List<*>).orEmpty().joinToString("") { ((it as? Map<*, *>)?.get("utf8") as? String).orEmpty() }
-                    .replace('\n', ' ').replace(Regex("\\s+"), " ").trim()
-                if (words.isEmpty()) null else Cue(start, start + dur, words)
+                val words = mutableListOf<String>(); val times = mutableListOf<Long>()
+                var timed = false
+                (m["segs"] as? List<*>).orEmpty().forEach { seg ->
+                    val sm = seg as? Map<*, *> ?: return@forEach
+                    val off = (sm["tOffsetMs"] as? Number)?.toLong()
+                    if (off != null) timed = true
+                    (sm["utf8"] as? String).orEmpty().split(Regex("\\s+")).filter { it.isNotEmpty() }.forEach { words += it; times += start + (off ?: 0L) }
+                }
+                if (words.isEmpty()) null else Cue(start, start + dur, words.joinToString(" "), if (timed) times else emptyList())
             }
             // Los automáticos se solapan: cada frase termina cuando empieza la siguiente.
-            return cues.mapIndexed { i, c -> val next = cues.getOrNull(i + 1); if (next != null && next.start < c.end) Cue(c.start, next.start, c.text) else c }
+            return cues.mapIndexed { i, c -> val next = cues.getOrNull(i + 1); if (next != null && next.start < c.end) Cue(c.start, next.start, c.text, c.times) else c }
         }
         val out = mutableListOf<Cue>()
         Regex("<text start=\"([\\d.]+)\"(?: dur=\"([\\d.]+)\")?[^>]*>(.*?)</text>", RegexOption.DOT_MATCHES_ALL).findAll(t).forEach {
@@ -130,7 +146,10 @@ object Captions {
         .replace("&#39;", "'").replace(Regex("&#(\\d+);")) { it.groupValues[1].toInt().toChar().toString() }.replace('\n', ' ').trim()
 
     /** El texto que toca en el segundo [ms] (vacío si no hay). */
-    fun at(cues: List<Cue>, ms: Long): String {
+    fun at(cues: List<Cue>, ms: Long): String = cueAt(cues, ms)?.text.orEmpty()
+
+    /** La frase que toca en el segundo [ms], o null. */
+    fun cueAt(cues: List<Cue>, ms: Long): Cue? {
         var lo = 0; var hi = cues.size - 1
         while (lo <= hi) {
             val mid = (lo + hi) / 2
@@ -138,9 +157,9 @@ object Captions {
             when {
                 ms < c.start -> hi = mid - 1
                 ms >= c.end -> lo = mid + 1
-                else -> return c.text
+                else -> return c
             }
         }
-        return ""
+        return null
     }
 }
