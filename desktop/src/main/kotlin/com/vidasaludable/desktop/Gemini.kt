@@ -292,8 +292,30 @@ object Gemini {
         return text(resp).trim().let { if (it == "-" || it.length < 2) "" else it }
     }
 
+    /** Voces naturales para elegir: la de siempre (Kore) y tres más. */
+    val VOICES = listOf(
+        "Kore" to "Kore: mujer, clara y firme",
+        "Aoede" to "Aoede: mujer, suave y tranquila",
+        "Puck" to "Puck: hombre, alegre",
+        "Charon" to "Charon: hombre, grave y calmado",
+    )
+
+    /** Busca la voz por nombre o por cómo la describe la persona ("hombre", "suave"...). */
+    fun voiceFor(raw: String): String? {
+        val q = raw.trim().lowercase()
+        if (q.isEmpty()) return null
+        VOICES.firstOrNull { it.first.lowercase() == q || q.contains(it.first.lowercase()) }?.let { return it.first }
+        return when {
+            q.contains("grave") || q.contains("calmad") -> "Charon"
+            q.contains("alegre") || q.contains("hombre") || q.contains("mascul") -> "Puck"
+            q.contains("suave") || q.contains("tranquil") -> "Aoede"
+            q.contains("mujer") || q.contains("femen") || q.contains("firme") -> "Kore"
+            else -> null
+        }
+    }
+
     /** Voz natural: devuelve audio PCM de 16 bits a 24 kHz, o null si no está disponible. */
-    fun speech(text: String, voice: String = "Kore"): ByteArray? {
+    fun speech(text: String, voice: String = Config.aiVoice): ByteArray? {
         for (m in ttsModels().take(3)) {
             try {
                 val resp = post(m, mapOf(

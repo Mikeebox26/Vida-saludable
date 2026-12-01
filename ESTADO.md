@@ -57,6 +57,17 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Colores del tema también en el escritorio propio (por defecto los colores del tema; menú: imagen propia o fondo de
   Windows), el menú lateral y las alarmas.
 
+## Notas, voces y agenda completa en el asistente (2026-12-01, pedido de Mateo)
+- **Notas** (Notes.kt, NotesPanel.kt, sección "Notas" en la ventana principal): un día a la vez (Anterior/Hoy/Siguiente)
+  con la agenda de ese día arriba, notas con hora opcional, check de hecha y borrar. "Organizar mi día con IA" junta
+  agenda y notas en un plan por horas. Se guardan en los ajustes (clave `notas`) y van en el respaldo de Google.
+  El asistente tiene `crear_nota`, `leer_notas`, `marcar_nota` y `borrar_nota` (entiende hoy, mañana, el viernes, AAAA-MM-DD).
+- **Agenda completa**: la herramienta `agenda` lee desde una fecha y N días (1 a 60) con hora de inicio y fin, lugar,
+  detalles y las notas de cada día (Agenda.between: si sale de lo ya bajado, lee Google Calendar directo). Se apoya en
+  el inicio de sesión con Google; no hay "Conectar con Google" ni iCal en la interfaz.
+- **Voces**: además de Kore, Aoede (mujer suave), Puck (hombre alegre) y Charon (hombre grave). Selector "Voz" en la
+  esfera (dice una frase de prueba) y herramienta `cambiar_voz`. Se guarda en `ia_voz`. Solo con Gemini; con Claude se usa la voz de Windows.
+
 ## Gemini 404, rapidez y acciones de la IA (2026-12-01, pedido de Mateo)
 - **Causa del 404**: Google apagó los Gemini 2.0 (1 jun 2026) y desde el 18 sep 2026 los 2.5 solo sirven a quien ya los
   usaba; a una clave nueva le responden 404. La lista fija de modelos (2.5/2.0) terminaba en 404. Ahora `Gemini.kt` lee

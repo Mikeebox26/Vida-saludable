@@ -54,6 +54,18 @@ object AiOrb {
         addActionListener { Config.aiSeeScreen = isSelected }
     }
 
+    private val voiceBox = javax.swing.JComboBox(Gemini.VOICES.map { it.second }.toTypedArray()).apply {
+        font = Theme.font(12.5f)
+        toolTipText = "Voz del asistente (voces naturales de Gemini)"
+        selectedIndex = Gemini.VOICES.indexOfFirst { it.first == Config.aiVoice }.coerceAtLeast(0)
+        addActionListener {
+            val v = Gemini.VOICES.getOrNull(selectedIndex)?.first ?: return@addActionListener
+            if (v == Config.aiVoice) return@addActionListener
+            Config.aiVoice = v
+            if (Ai.usesGemini) Thread { Gemini.speech("Hola, así suena mi voz.")?.let { Mic.play(it) } }.apply { isDaemon = true; start() }
+        }
+    }
+
     private const val SIZE = 74
 
     fun show() = SwingUtilities.invokeLater {
@@ -215,12 +227,23 @@ object AiOrb {
         bottom.add(row2)
         bottom.add(Theme.gap(4))
         bottom.add(seeScreen.apply { alignmentX = 0f })
+        bottom.add(Theme.gap(4))
+        bottom.add(JPanel(BorderLayout(6, 0)).apply {
+            isOpaque = false; alignmentX = 0f
+            add(Theme.label("Voz:", 12.5f, Theme.TEXT), BorderLayout.WEST)
+            add(voiceBox, BorderLayout.CENTER)
+            maximumSize = Dimension(Int.MAX_VALUE, preferredSize.height)
+        })
+        UiHooks.voiceChanged = { SwingUtilities.invokeLater {
+            voiceBox.selectedIndex = Gemini.VOICES.indexOfFirst { it.first == Config.aiVoice }.coerceAtLeast(0)
+        } }
         root.add(bottom, BorderLayout.SOUTH)
         f.contentPane = root
-        f.setSize(410, 580)
+        f.setSize(410, 620)
         bubble("¡Hola! Cuéntame en qué andas. Puedes escribirme o tocar \"Hablar en vivo\" y charlamos por voz. " +
             "Puedo buscar en internet, abrir Crece TV y otras partes de Vida Saludable, hacer búsquedas en Brave o Chrome, " +
-            "abrir tus programas, leerte la agenda y, si me dejas, " +
+            "leerte tu agenda completa, guardar notas por día, " +
+            "abrir tus programas y, si me dejas, " +
             "mirar tu pantalla para ayudarte con lo que tengas abierto.", mine = false)
         return f
     }

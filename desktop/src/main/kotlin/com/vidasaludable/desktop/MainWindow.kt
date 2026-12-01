@@ -81,6 +81,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         section("proteccion", Ico.Kind.SHIELD, "Protección", protectionTab())
         section("uso", Ico.Kind.TIMER, "Uso del tiempo", usageTab())
         section("agenda", Ico.Kind.CALENDAR, "Agenda", agendaTab())
+        section("notas", Ico.Kind.CHECK, "Notas", NotesPanel())
         section("cuenta", Ico.Kind.GEAR, "Configuración", accountTab())
         side.add(javax.swing.Box.createVerticalGlue())
         side.add(JLabel("Protección siempre encendida").apply {

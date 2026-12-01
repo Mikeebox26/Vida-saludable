@@ -31,6 +31,25 @@ object Agenda {
 
     private var googleEvents: List<Ics.Event>? = null
 
+    /**
+     * Eventos entre [from] y [to] para el asistente. Si el rango sale de lo que ya está guardado (este mes y el
+     * siguiente) y hay calendario de Google, se lee directo; con el enlace iCal se usa el texto ya bajado.
+     */
+    fun between(from: Instant, to: Instant): List<Ics.Event> {
+        val cached = (calendar + upcoming).distinctBy { it.key }
+        val cachedFrom = cached.minOfOrNull { it.begin }
+        val cachedTo = cached.maxOfOrNull { it.begin }
+        val covered = cachedFrom != null && cachedTo != null && from >= java.time.LocalDate.now().withDayOfMonth(1)
+            .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant() && to <= cachedTo
+        val list = when {
+            covered -> cached
+            Google.calendarReady -> Google.calendarEvents(from, to)
+            text != null -> Ics.events(text!!, from, to)
+            else -> cached
+        }
+        return list.filter { it.end > from && it.begin < to }.sortedBy { it.begin }
+    }
+
     /** Con la cuenta de Google y permiso del calendario se lee directo; si no, por el enlace iCal secreto. */
     private fun tick() {
         val useGoogle = Google.calendarReady

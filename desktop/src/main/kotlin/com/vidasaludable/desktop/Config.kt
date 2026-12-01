@@ -180,6 +180,16 @@ object Config {
         get() = get("ia_voz_natural") != "no"
         set(v) = set("ia_voz_natural", if (v) "si" else "no")
 
+    /** Voz del asistente (voces de Gemini): Kore por defecto; ver Gemini.VOICES. */
+    var aiVoice: String
+        get() = get("ia_voz").orEmpty().ifBlank { "Kore" }
+        set(v) = set("ia_voz", v)
+
+    /** Notas por día (JSON). Ver Notes. */
+    var notesJson: String
+        get() = get("notas").orEmpty()
+        set(v) = set("notas", v)
+
     var showOrb: Boolean
         get() = get("esfera_ia") != "no"
         set(v) = set("esfera_ia", if (v) "si" else "no")
@@ -250,7 +260,7 @@ object Config {
         set(v) = set("respaldo", v)
 
     /** Ajustes que se guardan en la cuenta de Google (no el uso del día ni las claves). */
-    private val BACKUP_KEYS = listOf("pin", "palabras", "sitios", "tema_color", "modo_oscuro", "limites", "agenda_ics", "temas", "inicio_al_encender", "ocultar_escritorio", "canales", "youtube_desvio")
+    private val BACKUP_KEYS = listOf("pin", "palabras", "sitios", "tema_color", "modo_oscuro", "limites", "agenda_ics", "temas", "inicio_al_encender", "ocultar_escritorio", "canales", "youtube_desvio", "notas", "ia_voz")
 
     @Synchronized fun exportBackup(): String {
         val out = Properties()
