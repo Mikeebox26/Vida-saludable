@@ -105,7 +105,13 @@ object Apps {
         return sig
     }
 
-    private val iconDir get() = File(Config.dir, "iconos").apply { mkdirs() }
+    /** Carpeta de íconos guardados. Al cambiar la forma de sacarlos (versión), se vuelven a sacar todos. */
+    private val iconDir: File by lazy {
+        val dir = File(Config.dir, "iconos")
+        val mark = File(dir, "version-3")
+        if (!mark.exists()) { dir.deleteRecursively(); dir.mkdirs(); runCatching { mark.writeText("3") } }
+        dir.apply { mkdirs() }
+    }
 
     /**
      * PowerShell: saca el ícono original de 64 px de cada acceso (el ícono que eligió el programa, o el del .exe)
@@ -124,13 +130,18 @@ object Apps {
           [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
           // El mismo ícono que muestra el Explorador (escritorio y menú Inicio), con transparencia.
           public static bool Shell(string parsing, string png) {
+            return ShellFlags(parsing, png, 0x1 | 0x4) || ShellFlags(parsing, png, 0x1) || ShellFlags(parsing, png, 0x0);
+          }
+          static bool ShellFlags(string parsing, string png, int flags) {
             IntPtr h = IntPtr.Zero;
             try {
               IVsImageFactory f;
               SHCreateItemFromParsingName(parsing, IntPtr.Zero, new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), out f);
               var sz = new VsSize(); sz.cx = 96; sz.cy = 96;
-              if (f.GetImage(sz, 0x1 | 0x4, out h) != 0 || h == IntPtr.Zero) return false;
+              if (f.GetImage(sz, flags, out h) != 0 || h == IntPtr.Zero) return false;
               using (var bmp = Image.FromHbitmap(h)) {
+                // Sin canal de transparencia (24 bits): se guarda tal cual.
+                if (bmp.PixelFormat != PixelFormat.Format32bppRgb && bmp.PixelFormat != PixelFormat.Format32bppArgb) { bmp.Save(png, ImageFormat.Png); return true; }
                 var r = new Rectangle(0, 0, bmp.Width, bmp.Height);
                 var d = bmp.LockBits(r, ImageLockMode.ReadOnly, bmp.PixelFormat);
                 try {
@@ -145,6 +156,29 @@ object Apps {
               }
               return true;
             } catch { return false; } finally { if (h != IntPtr.Zero) DeleteObject(h); }
+          }
+          [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+          public struct SFI { public IntPtr hIcon; public int iIcon; public uint attr;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string type; }
+          [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SHGetFileInfo(string p, uint a, ref SFI i, uint s, uint f);
+          [DllImport("shell32.dll", EntryPoint = "SHGetFileInfoW")] static extern IntPtr SHGetFileInfoPidl(IntPtr p, uint a, ref SFI i, uint s, uint f);
+          [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHParseDisplayName(string n, IntPtr bc, out IntPtr pidl, uint sfg, out uint sfo);
+          [DllImport("ole32.dll")] static extern void CoTaskMemFree(IntPtr p);
+          // Último recurso: el ícono que da Windows para ese archivo o acceso (como en el Explorador).
+          public static bool Info(string parsing, string png) {
+            try {
+              var i = new SFI(); IntPtr pidl = IntPtr.Zero; uint o;
+              const uint ICON = 0x100, PIDL = 0x8;
+              if (parsing.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) {
+                if (SHParseDisplayName(parsing, IntPtr.Zero, out pidl, 0, out o) != 0 || pidl == IntPtr.Zero) return false;
+                SHGetFileInfoPidl(pidl, 0, ref i, (uint)Marshal.SizeOf(i), ICON | PIDL);
+                CoTaskMemFree(pidl);
+              } else SHGetFileInfo(parsing, 0, ref i, (uint)Marshal.SizeOf(i), ICON);
+              if (i.hIcon == IntPtr.Zero) return false;
+              using (var ic = Icon.FromHandle(i.hIcon)) using (var b = ic.ToBitmap()) b.Save(png, ImageFormat.Png);
+              DestroyIcon(i.hIcon); return true;
+            } catch { return false; }
           }
           [DllImport("user32.dll", CharSet = CharSet.Unicode)]
           static extern uint PrivateExtractIcons(string f, int i, int cx, int cy, IntPtr[] h, int[] id, uint n, uint flags);
@@ -167,6 +201,14 @@ object Apps {
           ${'$'}png = Join-Path ${'$'}icoDir (${'$'}key + '.png')
           if (Test-Path -LiteralPath ${'$'}png) { return ${'$'}png }
           if ([VsIco]::Shell(${'$'}parsing, ${'$'}png)) { return ${'$'}png }
+          return ''
+        }
+        function InfoPng(${'$'}parsing) {
+          if (-not ${'$'}parsing) { return '' }
+          ${'$'}key = 'in' + [BitConverter]::ToString([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes(${'$'}parsing))).Replace('-', '')
+          ${'$'}png = Join-Path ${'$'}icoDir (${'$'}key + '.png')
+          if (Test-Path -LiteralPath ${'$'}png) { return ${'$'}png }
+          if ([VsIco]::Info(${'$'}parsing, ${'$'}png)) { return ${'$'}png }
           return ''
         }
         function IconPng(${'$'}lnk, ${'$'}target, ${'$'}iconLoc) {
@@ -260,10 +302,13 @@ object Apps {
               if (${'$'}i) { ${'$'}lnk = ${'$'}i[0]; ${'$'}target = ${'$'}i[1]; ${'$'}icon = ${'$'}i[2]; ${'$'}folder = ${'$'}i[3] }
               ${'$'}png = ShellPng ('shell:AppsFolder\' + ${'$'}_.AppID)
               if (-not ${'$'}png -and ${'$'}lnk) { ${'$'}png = IconPng ${'$'}lnk ${'$'}target ${'$'}icon }
+              if (-not ${'$'}png -and ${'$'}lnk) { ${'$'}png = ShellPng ${'$'}lnk }
+              if (-not ${'$'}png) { ${'$'}png = InfoPng ('shell:AppsFolder\' + ${'$'}_.AppID) }
+              if (-not ${'$'}png -and ${'$'}lnk) { ${'$'}png = InfoPng ${'$'}lnk }
               'APP|' + ${'$'}_.Name + '|' + ${'$'}_.AppID + '|' + ${'$'}target + '|' + (Logo ${'$'}_.AppID) + '|' + ${'$'}png + '|' + ${'$'}folder + '|' + ${'$'}lnk
             }
         """.trimIndent()
-        val out = Win.powershell(script, timeoutSec = 180).out
+        val out = Win.powershell(script, timeoutSec = 420).out
         val apps = out.lines().filter { it.startsWith("APP|") }.mapNotNull { line ->
             val p = line.split('|')
             if (p.size < 3) return@mapNotNull null
@@ -302,11 +347,12 @@ object Apps {
                 try { ${'$'}sc = ${'$'}sh.CreateShortcut(${'$'}_.FullName); ${'$'}t = ${'$'}sc.TargetPath; ${'$'}ic = ${'$'}sc.IconLocation } catch {}
                 ${'$'}png = ShellPng ${'$'}_.FullName
                 if (-not ${'$'}png) { ${'$'}png = IconPng ${'$'}_.FullName ${'$'}t ${'$'}ic }
+                if (-not ${'$'}png) { ${'$'}png = InfoPng ${'$'}_.FullName }
                 'LNK|' + ${'$'}_.BaseName + '|' + ${'$'}_.FullName + '|' + ${'$'}t + '|' + ${'$'}png
               }
             }
         """.trimIndent()
-        val list = Win.powershell(script, timeoutSec = 90).out.lines().filter { it.startsWith("LNK|") }.mapNotNull { line ->
+        val list = Win.powershell(script, timeoutSec = 240).out.lines().filter { it.startsWith("LNK|") }.mapNotNull { line ->
             val p = line.split('|')
             if (p.size < 3) return@mapNotNull null
             val name = p[1].trim(); val path = p[2].trim(); val target = p.getOrNull(3)?.trim().orEmpty()

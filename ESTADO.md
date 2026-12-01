@@ -46,6 +46,12 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
   elegida) e íconos ocultos: si Windows muestra su escritorio un instante (al encender, Win+D, "Mostrar escritorio"),
   se ve igual. Solo con "Usar el fondo de Windows" (menú del escritorio) se deja el fondo original.
 
+## Íconos para todos los programas (2026-12-01)
+
+- Algunos programas salían sin ícono. Ahora se prueban, en orden: el ícono del Explorador (con y sin "solo ícono"),
+  el del acceso o el .exe, y por último SHGetFileInfo (también para apps de la Tienda por PIDL). Los bitmaps sin
+  transparencia ya no se descartan. Se borra la caché de íconos una vez (versión 3) y hay más tiempo para sacarlos.
+
 ## Actualizar con el botón, más seguro (2026-11-29)
 
 - Mateo tocó "Buscar actualizaciones" y no se actualizó (sin registro a la vista). Ahora el instalador corre con un
