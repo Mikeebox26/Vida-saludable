@@ -67,6 +67,10 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
   el inicio de sesión con Google; no hay "Conectar con Google" ni iCal en la interfaz.
 - **Voces**: además de Kore, Aoede (mujer suave), Puck (hombre alegre) y Charon (hombre grave). Selector "Voz" en la
   esfera (dice una frase de prueba) y herramienta `cambiar_voz`. Se guarda en `ia_voz`. Solo con Gemini; con Claude se usa la voz de Windows.
+- **Acento latino** (pedido: sonaba norteamericana): Gemini TTS recibe `languageCode: es-US` (si el modelo no lo acepta se
+  repite sin él) y la instrucción de leer en español latinoamericano con acento colombiano y buena pronunciación. La voz de
+  Windows (respaldo) elige primero una voz es-MX/es-US/es-CO…; si Windows no tiene ninguna voz en español, lee con una voz
+  en inglés: instalar "Español (México)" en Configuración > Hora e idioma > Voz.
 
 ## Gemini 404, rapidez y acciones de la IA (2026-12-01, pedido de Mateo)
 - **Causa del 404**: Google apagó los Gemini 2.0 (1 jun 2026) y desde el 18 sep 2026 los 2.5 solo sirven a quien ya los

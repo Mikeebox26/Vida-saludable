@@ -21,7 +21,10 @@ object Voice {
             speaking?.destroy()
             val script = "Add-Type -AssemblyName System.Speech; " +
                 "\$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; " +
-                "\$v = \$s.GetInstalledVoices() | Where-Object { \$_.Enabled -and \$_.VoiceInfo.Culture.Name -like 'es*' } | Select-Object -First 1; " +
+                // Primero una voz de español latino (México, EE. UU., Colombia...), luego cualquier español.
+                "\$es = \$s.GetInstalledVoices() | Where-Object { \$_.Enabled -and \$_.VoiceInfo.Culture.Name -like 'es*' }; " +
+                "\$v = (\$es | Where-Object { \$_.VoiceInfo.Culture.Name -match '^es-(MX|US|CO|419|AR|CL|PE|VE|EC)' } | Select-Object -First 1); " +
+                "if (-not \$v) { \$v = \$es | Select-Object -First 1 }; " +
                 "if (\$v) { \$s.SelectVoice(\$v.VoiceInfo.Name) }; \$s.Rate = -1; \$s.Speak(\$env:VS_TEXTO)"
             try {
                 val pb = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)

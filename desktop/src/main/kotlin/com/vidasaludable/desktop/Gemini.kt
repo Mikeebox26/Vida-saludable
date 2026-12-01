@@ -314,17 +314,34 @@ object Gemini {
         }
     }
 
+    /** Modelos de voz que no aceptan languageCode. */
+    private val noLanguage = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Pedido de voz: español latinoamericano (es-US, el español de América que acepta Gemini TTS) y una instrucción
+     * de acento colombiano neutro y pronunciación clara; sin esto algunas voces sonaban con acento norteamericano.
+     */
+    private fun ttsBody(text: String, voice: String, withLanguage: Boolean): Map<String, Any?> {
+        val speech = mutableMapOf<String, Any?>("voiceConfig" to mapOf("prebuiltVoiceConfig" to mapOf("voiceName" to voice)))
+        if (withLanguage) speech["languageCode"] = "es-US"
+        return mapOf(
+            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to
+                "Lee en voz alta, en español latinoamericano con acento colombiano natural (nada de acento de Estados Unidos ni de " +
+                    "España), con pronunciación clara, bien vocalizada, cálida y a ritmo tranquilo. Lee solo este texto:\n$text")))),
+            "generationConfig" to mapOf("responseModalities" to listOf("AUDIO"), "speechConfig" to speech),
+        )
+    }
+
     /** Voz natural: devuelve audio PCM de 16 bits a 24 kHz, o null si no está disponible. */
     fun speech(text: String, voice: String = Config.aiVoice): ByteArray? {
         for (m in ttsModels().take(3)) {
             try {
-                val resp = post(m, mapOf(
-                    "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to "Di con voz cálida y natural, en español: $text")))),
-                    "generationConfig" to mapOf(
-                        "responseModalities" to listOf("AUDIO"),
-                        "speechConfig" to mapOf("voiceConfig" to mapOf("prebuiltVoiceConfig" to mapOf("voiceName" to voice))),
-                    ),
-                ), readTimeoutMs = 25000)
+                val resp = try { post(m, ttsBody(text, voice, m !in noLanguage), readTimeoutMs = 25000) } catch (e: ApiError) {
+                    // Si el modelo no acepta el código de idioma, se repite sin él (el acento lo pide la instrucción).
+                    if (e.code == 400 && m !in noLanguage && (e.message.orEmpty().contains("language", true))) {
+                        noLanguage += m; post(m, ttsBody(text, voice, false), readTimeoutMs = 25000)
+                    } else throw e
+                }
                 val data = parts(resp).firstNotNullOfOrNull { (it["inlineData"] as? Map<*, *>)?.get("data") as? String }
                 if (data != null) return Base64.getDecoder().decode(data)
             } catch (e: Exception) {
