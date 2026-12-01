@@ -225,3 +225,4 @@ Antes de cada tarea nueva, analizar el código de la versión actual (main y úl
 - Se dibujan en la app, debajo del video (panel de Crece TV) y debajo de la ventana emergente: letras blancas gruesas (Segoe UI Black) con contorno negro y sombra, sin recuadro, hasta dos líneas.
 - La palabra que se está diciendo va en color (amarillo, verde, azul o naranja según la frase). Usa los tiempos por palabra de los subtítulos automáticos; si no hay, reparte la frase parejo.
 - El texto sigue saliendo de los subtítulos del video (de ahí sale lo que se dice); si un video no tiene, no se muestra nada.
+- Un solo botón de reproducir: se quitó el segundo botón (y el título) de la capa de pausa; cuando el video no está sonando, el video de YouTube se oculta (así no se ve su botón ni su título) y quedan fijos nuestros botones anterior/reproducir/siguiente.
