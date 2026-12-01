@@ -133,7 +133,7 @@ object Player {
         val profile = File(System.getenv("LOCALAPPDATA") ?: Config.dir.absolutePath, "VidaSaludable\\reproductor").absolutePath
         // Se abre fuera de la pantalla y enseguida se mete dentro de Crece TV.
         val cmd = File(Config.dir, "ver-video.cmd")
-        cmd.writeText("@start \"\" \"$edge\" --app=$url --user-data-dir=\"$profile\" --no-first-run --window-position=-3000,-3000 --window-size=960,580\r\n")
+        cmd.writeText("@start \"\" \"$edge\" --app=$url --user-data-dir=\"$profile\" --no-first-run --autoplay-policy=no-user-gesture-required --disable-background-media-suspend --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --window-position=-3000,-3000 --window-size=960,580\r\n")
         Win.run("runas", "/trustlevel:0x20000", "cmd /c ${cmd.absolutePath}", timeoutSec = 15)
         Thread({ adopt() }, "reproductor").apply { isDaemon = true; start() }
     }
@@ -422,7 +422,7 @@ object Player {
 <div id="grip" title="Agrandar"><svg viewBox="0 0 24 24"><path d="M21 12 12 21M21 17 17 21" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
-  var player = null, seq = -1, vid = '', mini = false, subsInVideo = false, lang = '', hideT = 0;
+  var note = '', player = null, seq = -1, vid = '', mini = false, subsInVideo = false, lang = '', hideT = 0;
   var PLAY = 'M8 5v14l11-7z', PAUSE = 'M6 19h4V5H6zm8-14v14h4V5z';
   function q(id){ return document.getElementById(id); }
   function make(start){
@@ -431,10 +431,28 @@ object Player {
     if (subsInVideo && lang) { vars.cc_load_policy = 1; vars.cc_lang_pref = lang; vars.hl = lang; }
     q('wrap').innerHTML = '<div id="p"></div>';
     player = new YT.Player('p', {videoId: vid, playerVars: vars, host: 'https://www.youtube.com',
-      events: {onReady: function(e){ e.target.playVideo(); if (!(subsInVideo && lang)) try { e.target.unloadModule('captions'); } catch(x){} },
-               onStateChange: function(e){ state(e.data); }}});
+      events: {onReady: function(e){ sound(); e.target.playVideo(); if (!(subsInVideo && lang)) try { e.target.unloadModule('captions'); } catch(x){} ; watch(); },
+               onStateChange: function(e){ if (e.data === 1) sound(); state(e.data); },
+               onError: function(e){ failed(e.data); }}});
+  }
+  // Siempre con sonido: YouTube a veces arranca en silencio si el navegador no deja sonar solo.
+  function sound(){ try { if (player.isMuted()) player.unMute(); if (player.getVolume() < 5) player.setVolume(100); } catch(x){} }
+  // Si a los 3 segundos no arrancó (el navegador lo frenó), se muestra el botón grande de reproducir.
+  var watchT = 0;
+  function watch(){
+    clearTimeout(watchT);
+    watchT = setTimeout(function(){
+      try { var s = player.getPlayerState(); if (s !== 1 && s !== 3 && s !== 0) { player.playVideo(); setTimeout(function(){ try { var s2 = player.getPlayerState(); if (s2 !== 1 && s2 !== 3) { note = 'Toca para reproducir'; q('paused').style.display = 'flex'; } } catch(x){} }, 1500); } } catch(x){}
+    }, 3000);
+  }
+  // Videos que YouTube no deja ver fuera de su página: se avisa y se pasa al siguiente.
+  function failed(code){
+    note = 'Este video no se puede ver aquí. Pasando al siguiente…';
+    q('paused').style.display = 'flex';
+    setTimeout(function(){ fetch('/siguiente').catch(function(){}); }, 2500);
   }
   function state(s){
+    if (s === 1) note = '';
     var p = (s !== 1 && s !== 3);
     q('ppi').setAttribute('d', p ? PLAY : PAUSE);
     q('pp').title = p ? 'Reproducir' : 'Pausa';
@@ -453,7 +471,7 @@ object Player {
       q('back').innerHTML = (!mini && !s.grande) ? '<svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>' : mini ? '<svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H5V8h14v10h-4v2h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-7 6-4 4h3v6h2v-6h3z"/></svg>'
                                  : '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>';
       q('prev').classList.toggle('off', !s.prev); q('next').classList.toggle('off', !s.next);
-      q('pt').textContent = s.title || '';
+      q('pt').textContent = note || s.title || '';
       document.title = 'Crece TV';
       var needRemake = (s.subsInVideo !== subsInVideo) || (s.subs !== lang);
       subsInVideo = s.subsInVideo; lang = s.subs;
@@ -461,7 +479,7 @@ object Player {
         seq = s.seq;
         if (s.id && s.id !== vid) {
           vid = s.id;
-          if (player && player.loadVideoById && !needRemake) player.loadVideoById(vid); else make(0);
+          if (player && player.loadVideoById && !needRemake) { player.loadVideoById(vid); sound(); watch(); } else make(0);
         } else if (s.id && needRemake && player) {
           var t = 0; try { t = player.getCurrentTime(); } catch(x){}
           try { player.destroy(); } catch(x){}
@@ -490,7 +508,7 @@ object Player {
   function show(){ q('ui').classList.add('on'); clearTimeout(hideT); hideT = setTimeout(function(){ q('ui').classList.remove('on'); }, 2600); }
   document.addEventListener('mousemove', show);
   document.addEventListener('mouseleave', function(){ q('ui').classList.remove('on'); });
-  function toggle(){ try { var s = player.getPlayerState(); if (s === 1 || s === 3) player.pauseVideo(); else player.playVideo(); } catch(x){} }
+  function toggle(){ try { var s = player.getPlayerState(); if (s === 1 || s === 3) player.pauseVideo(); else { sound(); player.playVideo(); } } catch(x){} }
   q('pp').onclick = toggle; q('play2').onclick = toggle;
   q('prev').onclick = function(){ fetch('/anterior'); };
   q('next').onclick = function(){ fetch('/siguiente'); };
