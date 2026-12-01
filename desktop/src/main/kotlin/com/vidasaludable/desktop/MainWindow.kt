@@ -67,7 +67,15 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
         }
         side.add(JLabel("Vida Saludable", Ico(Ico.Kind.LEAF, 24, Theme.MINT), JLabel.LEFT).apply { iconTextGap = 10
             font = Theme.font(20f, bold = true); foreground = Color.WHITE; alignmentX = 0f
-            border = BorderFactory.createEmptyBorder(0, 10, 24, 0)
+            border = BorderFactory.createEmptyBorder(0, 10, 6, 0)
+        })
+        // Quién tiene la sesión (clic = Configuración > Perfiles para cambiar).
+        side.add(JLabel(Profiles.current().name, Ico(Ico.Kind.USER, 16, Theme.MINT), JLabel.LEFT).apply { iconTextGap = 8
+            font = Theme.font(13f); foreground = Theme.MINT; alignmentX = 0f
+            toolTipText = "Cambiar de perfil"
+            cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+            border = BorderFactory.createEmptyBorder(0, 12, 20, 0)
+            addMouseListener(object : java.awt.event.MouseAdapter() { override fun mouseClicked(e: java.awt.event.MouseEvent) { select("cuenta") } })
         })
         fun section(key: String, icon: Ico.Kind, title: String, panel: JComponent) {
             content.add(panel, key)
@@ -486,7 +494,9 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
     }
 
     private fun accountTab(): JComponent {
-        val p = page("Configuración", "Apariencia, asistente, cuenta y PIN. Inicia sesión con Google para guardar tus ajustes (PIN, límites, palabras, agenda y temas) en tu cuenta y recuperarlos en otro computador.")
+        val p = page("Configuración", "Perfiles, apariencia, asistente, cuenta y PIN. Inicia sesión con Google para guardar tus ajustes (PIN, límites, palabras, agenda y temas) en tu cuenta y recuperarlos en otro computador.")
+        p.add(Profiles.card())
+        p.add(Theme.gap(14))
         p.add(appearanceCard())
         p.add(Theme.gap(14))
         val g = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }

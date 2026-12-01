@@ -48,7 +48,10 @@ object Google {
     /** Segundo paso: pide el permiso del calendario a la cuenta que ya inició sesión (conserva los otros permisos). */
     fun grantCalendar(): String = authorize(EXTRA, extra = true)
 
-    private fun authorize(scopes: String, extra: Boolean): String {
+    /** Solo comprueba quién es (para cambiar a un perfil de Google): devuelve el correo y no guarda nada. */
+    fun identify(hint: String): String = authorize("openid email", extra = false, store = false, hint = hint)
+
+    private fun authorize(scopes: String, extra: Boolean, store: Boolean = true, hint: String = ""): String {
         check(configured) { "Falta el ID de cliente de Google." }
         val verifier = random(48)
         val challenge = b64(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
@@ -61,7 +64,8 @@ object Google {
                 "code_challenge" to challenge, "code_challenge_method" to "S256", "state" to state,
                 "access_type" to "offline", "include_granted_scopes" to "true",
                 "prompt" to if (extra) "consent" else "consent select_account",
-            ) + (if (extra && Config.googleEmail.isNotBlank()) "&login_hint=" + URLEncoder.encode(Config.googleEmail, "UTF-8") else "")
+            ) + (if (extra && Config.googleEmail.isNotBlank()) "&login_hint=" + URLEncoder.encode(Config.googleEmail, "UTF-8") else "") +
+                (if (hint.isNotBlank()) "&login_hint=" + URLEncoder.encode(hint, "UTF-8") else "")
             Win.openUrl(url)
             val code = server.accept().use { s ->
                 val first = s.getInputStream().bufferedReader().readLine() ?: ""
@@ -82,9 +86,10 @@ object Google {
                 "code" to code, "client_id" to clientId, "client_secret" to clientSecret, "redirect_uri" to redirect,
                 "grant_type" to "authorization_code", "code_verifier" to verifier,
             ))
-            val refresh = json(token, "refresh_token") ?: error("Google no devolvió el permiso permanente.")
             val access = json(token, "access_token") ?: error("Google no devolvió el acceso.")
             val email = json(get("https://openidconnect.googleapis.com/v1/userinfo", access), "email") ?: ""
+            if (!store) return email
+            val refresh = json(token, "refresh_token") ?: error("Google no devolvió el permiso permanente.")
             Config.googleRefreshToken = refresh
             Config.googleCalendar = json(token, "scope")?.contains("calendar") == true
             Config.googleEmail = email

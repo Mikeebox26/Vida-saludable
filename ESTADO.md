@@ -40,6 +40,20 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - **Ajustes** solo se abren desde el ícono de Vida Saludable (escritorio, bandeja o menú Inicio); tras instalar o actualizar arranca con `--fondo`.
 - **Esfera de IA** (AiOrb.kt, Ai.kt, Listen.kt): esfera animada abajo a la derecha; clic = conversación escrita, "Hablar en vivo" (o clic derecho) = escucha con el reconocimiento de voz de Windows en español, responde con voz y vuelve a escuchar hasta "adiós". Usa Claude (claude-opus-5-5, esfuerzo bajo) con el SDK oficial anthropic-java y las mismas herramientas del conector (Assistant.TOOLS). Necesita una clave de API de Anthropic (console.anthropic.com, pago por uso), guardada solo en el PC y no respaldada en Google. Sin herramientas para apagar filtros, subir límites, incógnito ni desinstalar.
 
+## Windows: perfiles de varias personas (2026-12-01, pedido de Mateo)
+- Varias personas usan la app en el mismo computador. Hay una sesión activa (la última usada) y en Configuración > Perfiles
+  se ve la lista, se cambia de perfil y se agregan o borran perfiles. El nombre del perfil activo sale en el menú lateral.
+- Cada perfil guarda lo suyo en `C:\ProgramData\VidaSaludable\perfiles\<n>.properties`: cuenta (correo y contraseña o Google),
+  agenda, notas, límites por programa, uso del día, modo investigación, tema, fondo, Crece TV y preferencias del asistente.
+  Del equipo (uno para todos, en `ajustes.properties`): PIN, protección, palabras y sitios prohibidos, claves de IA, ID de cliente
+  de Google, actualizaciones. Al abrir la versión nueva, lo que había pasa solo al perfil 1 (Config.kt, `PROFILE_KEYS`).
+- Seguridad (Profiles.kt): cambiar a otro perfil pide la contraseña de ESE perfil, entrar con SU Google (Google.identify, no
+  guarda nada) o el PIN. Agregar o borrar perfiles pide el PIN. Con el modo investigación activo, cambiar de perfil pide el PIN
+  (no sirve para escapar del tiempo agotado). Restaurar el respaldo de Google con varios perfiles no cambia el PIN ni las listas.
+- Al cambiar de perfil la app se reabre (Win.restartApp) para cargar todo con los datos de esa persona. Solo la agenda del
+  perfil activo suena.
+- Celular: no tiene perfiles; Android ya trae "Usuarios" del sistema, aunque en Oppo/ColorOS suele estar limitado.
+
 ## Escritorio Vida Saludable siempre (2026-12-01, pedido de Mateo)
 
 - Ya no se puede apagar el escritorio propio (se quitaron las casillas). La guardia revisa cada 250 ms.
