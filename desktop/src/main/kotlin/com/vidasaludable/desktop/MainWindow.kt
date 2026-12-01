@@ -188,13 +188,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
                 "calendario con la hora a la derecha. La barra de tareas de Windows sigue igual y los programas se abren encima. " +
                 "Abre cada ícono con doble clic, como en Windows. Clic derecho en el fondo para más opciones.")
         val c = Theme.Card().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
-        c.add(javax.swing.JCheckBox("Mostrar el escritorio Vida Saludable al encender el computador", Config.launcherOnStart).apply {
-            isOpaque = false; foreground = Theme.TEXT; font = Theme.font(14f); alignmentX = 0f
-            addActionListener {
-                Config.launcherOnStart = isSelected
-                if (!isSelected) Thread { desktop?.windowsIcons(true) }.start()
-            }
-        })
+        c.add(Theme.label("El escritorio Vida Saludable siempre está puesto: reemplaza al de Windows, también con Win+D.", 14f, Theme.TEXT))
         c.add(Theme.gap(10))
         c.add(row(
             Theme.button("Mostrar el escritorio ahora") { desktop?.showDesktop() },
