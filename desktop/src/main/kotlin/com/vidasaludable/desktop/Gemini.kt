@@ -288,8 +288,11 @@ object Gemini {
                 mapOf("inlineData" to mapOf("mimeType" to "audio/wav", "data" to Base64.getEncoder().encodeToString(wav))),
             ))),
             "generationConfig" to mapOf("temperature" to 0),
-        ), Kind.FAST)
-        return text(resp).trim().let { if (it == "-" || it.length < 2) "" else it }
+        ), Kind.CHAT)
+        val t = text(resp).trim().trim('"', '“', '”')
+        // Frases que los modelos inventan cuando solo hay ruido.
+        val junk = Regex("^(-|gracias por ver( el video)?|suscr[ií]bete.*|subt[ií]tulos.*|m[uú]sica|\\[.*\\]|\\(.*\\))\\.?$", RegexOption.IGNORE_CASE)
+        return if (t.length < 2 || junk.matches(t)) "" else t
     }
 
     /** Voces naturales para elegir: la de siempre (Kore) y tres más. */
@@ -298,7 +301,9 @@ object Gemini {
         "Aoede" to "Aoede: mujer, suave y tranquila",
         "Puck" to "Puck: hombre, alegre",
         "Charon" to "Charon: hombre, grave y calmado",
+        WINDOWS_VOICE to "Voz de Windows (la más simple, sin internet)",
     )
+    const val WINDOWS_VOICE = "Windows"
 
     /** Busca la voz por nombre o por cómo la describe la persona ("hombre", "suave"...). */
     fun voiceFor(raw: String): String? {
@@ -306,6 +311,7 @@ object Gemini {
         if (q.isEmpty()) return null
         VOICES.firstOrNull { it.first.lowercase() == q || q.contains(it.first.lowercase()) }?.let { return it.first }
         return when {
+            q.contains("windows") || q.contains("simple") || q.contains("normal") -> WINDOWS_VOICE
             q.contains("grave") || q.contains("calmad") -> "Charon"
             q.contains("alegre") || q.contains("hombre") || q.contains("mascul") -> "Puck"
             q.contains("suave") || q.contains("tranquil") -> "Aoede"
@@ -324,16 +330,44 @@ object Gemini {
     private fun ttsBody(text: String, voice: String, withLanguage: Boolean): Map<String, Any?> {
         val speech = mutableMapOf<String, Any?>("voiceConfig" to mapOf("prebuiltVoiceConfig" to mapOf("voiceName" to voice)))
         if (withLanguage) speech["languageCode"] = "es-US"
+        // Instrucción corta con dos puntos (el formato que documenta Google): una larga la leía en voz alta.
         return mapOf(
-            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to
-                "Lee en voz alta, en español latinoamericano con acento colombiano natural (nada de acento de Estados Unidos ni de " +
-                    "España), con pronunciación clara, bien vocalizada, cálida y a ritmo tranquilo. Lee solo este texto:\n$text")))),
+            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to "Dilo con acento colombiano, cálido y claro: $text")))),
             "generationConfig" to mapOf("responseModalities" to listOf("AUDIO"), "speechConfig" to speech),
         )
     }
 
-    /** Voz natural: devuelve audio PCM de 16 bits a 24 kHz, o null si no está disponible. */
-    fun speech(text: String, voice: String = Config.aiVoice): ByteArray? {
+    /** Audio listo para sonar: PCM de 16 bits, mono, a [rate] Hz. */
+    class Audio(val pcm: ByteArray, val rate: Float)
+
+    /**
+     * Lee el audio que manda Google según su tipo: PCM crudo ("audio/L16;rate=24000"), o WAV. Otro formato
+     * (mp3, ogg…) no se puede tocar como PCM: sonaría como radio dañada, así que se descarta.
+     */
+    fun decodeAudio(mime: String, bytes: ByteArray): Audio? {
+        val m = mime.lowercase()
+        if (bytes.size > 44 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF") {
+            val bb = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            val channels = bb.getShort(22).toInt(); val rate = bb.getInt(24); val bits = bb.getShort(34).toInt()
+            if (bits != 16 || channels != 1) return null
+            var i = 12
+            while (i + 8 <= bytes.size) {
+                val id = String(bytes, i, 4, Charsets.US_ASCII); val len = bb.getInt(i + 4)
+                if (id == "data") return Audio(bytes.copyOfRange(i + 8, minOf(bytes.size, i + 8 + len)), rate.toFloat())
+                i += 8 + len + (len and 1)
+            }
+            return null
+        }
+        if (m.contains("l16") || m.contains("pcm") || m.isBlank()) {
+            val rate = Regex("rate=(\\d+)").find(m)?.groupValues?.get(1)?.toFloatOrNull() ?: 24000f
+            return Audio(bytes, rate)
+        }
+        Log.w("voz de Gemini: formato no soportado $mime")
+        return null
+    }
+
+    /** Voz natural: devuelve el audio, o null si no está disponible (entonces habla la voz de Windows). */
+    fun speech(text: String, voice: String = Config.aiVoice): Audio? {
         for (m in ttsModels().take(3)) {
             try {
                 val resp = try { post(m, ttsBody(text, voice, m !in noLanguage), readTimeoutMs = 25000) } catch (e: ApiError) {
@@ -342,8 +376,13 @@ object Gemini {
                         noLanguage += m; post(m, ttsBody(text, voice, false), readTimeoutMs = 25000)
                     } else throw e
                 }
-                val data = parts(resp).firstNotNullOfOrNull { (it["inlineData"] as? Map<*, *>)?.get("data") as? String }
-                if (data != null) return Base64.getDecoder().decode(data)
+                val inline = parts(resp).firstNotNullOfOrNull { it["inlineData"] as? Map<*, *> } ?: continue
+                val data = inline["data"] as? String ?: continue
+                val audio = decodeAudio(inline["mimeType"]?.toString().orEmpty(), Base64.getDecoder().decode(data)) ?: return null
+                // Un audio mucho más largo que el texto es basura (repite o hace ruido): mejor la voz de Windows.
+                val seconds = audio.pcm.size / 2f / audio.rate
+                if (seconds > 4 + text.length * 0.12f) { Log.w("voz de Gemini ($m): audio sospechoso de ${seconds}s para ${text.length} letras"); return null }
+                return audio
             } catch (e: Exception) {
                 Log.w("voz de Gemini ($m): ${e.message}")
                 if (modelGone(e)) { dead += m } else return null

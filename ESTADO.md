@@ -85,6 +85,16 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Colores del tema también en el escritorio propio (por defecto los colores del tema; menú: imagen propia o fondo de
   Windows), el menú lateral y las alarmas.
 
+## Voz: frase repetida y ruido de radio (2026-12-01, reportado en v0.2.122)
+- Causa probable: la instrucción larga de acento se mandaba antes de cada frase y la voz nueva de Gemini la leía en voz
+  alta (frase repetida); y el audio se tocaba siempre como PCM a 24 kHz sin mirar su tipo (si llega otro formato o
+  frecuencia suena como radio dañada; un tamaño impar también cortaba la frase).
+- Arreglo: instrucción corta con dos puntos ("Dilo con acento colombiano, cálido y claro: …"), `decodeAudio` lee el
+  tipo (L16 con su rate, o WAV) y descarta lo que no sea PCM; un audio mucho más largo que el texto se descarta y
+  habla Windows; `Mic.play` usa la frecuencia real y un tamaño par. Transcripción con Flash (no Lite) y se ignoran
+  frases inventadas por ruido. Pausa de 0,4 s antes de volver a escuchar (eco).
+- Nueva opción "Voz de Windows" en el selector (y "cambia a la voz simple"): la más simple, sin internet.
+
 ## Notas, voces y agenda completa en el asistente (2026-12-01, pedido de Mateo)
 - **Notas** (Notes.kt, NotesPanel.kt, sección "Notas" en la ventana principal): un día a la vez (Anterior/Hoy/Siguiente)
   con la agenda de ese día arriba, notas con hora opcional, check de hecha y borrar. "Organizar mi día con IA" junta

@@ -184,6 +184,7 @@ object Ai {
                     val parts = Gemini.parts(resp)
                     if (content == null || parts.isEmpty()) {
                         val reason = ((resp["promptFeedback"] as? Map<*, *>)?.get("blockReason"))
+                        Log.w("Gemini sin respuesta: bloqueo=$reason fin=${((resp["candidates"] as? List<*>)?.firstOrNull() as? Map<*, *>)?.get("finishReason")}")
                         return Reply(if (reason != null) "Prefiero no responder eso. ¿Te ayudo con otra cosa?" else "No entendí bien, ¿me lo repites?", links)
                     }
                     history += mapOf("role" to "model", "parts" to parts)

@@ -85,7 +85,8 @@ object Mic {
         try {
             line.open(fmt); line.start()
             var i = 0
-            while (i < pcm.size && !stopFlag) { val n = minOf(4800, pcm.size - i); line.write(pcm, i, n); i += n }
+            val size = pcm.size and 1.inv() // múltiplo de 2 bytes (una muestra), si no Java falla a mitad de la frase
+            while (i < size && !stopFlag) { val n = minOf(4800, size - i); line.write(pcm, i, n); i += n }
             if (!stopFlag) line.drain()
         } finally {
             runCatching { line.stop(); line.close() }
