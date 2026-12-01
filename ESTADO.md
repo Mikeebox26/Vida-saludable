@@ -85,6 +85,39 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Colores del tema también en el escritorio propio (por defecto los colores del tema; menú: imagen propia o fondo de
   Windows), el menú lateral y las alarmas.
 
+## Notas, voces y agenda completa en el asistente (2026-12-01, pedido de Mateo)
+- **Notas** (Notes.kt, NotesPanel.kt, sección "Notas" en la ventana principal): un día a la vez (Anterior/Hoy/Siguiente)
+  con la agenda de ese día arriba, notas con hora opcional, check de hecha y borrar. "Organizar mi día con IA" junta
+  agenda y notas en un plan por horas. Se guardan en los ajustes (clave `notas`) y van en el respaldo de Google.
+  El asistente tiene `crear_nota`, `leer_notas`, `marcar_nota` y `borrar_nota` (entiende hoy, mañana, el viernes, AAAA-MM-DD).
+- **Agenda completa**: la herramienta `agenda` lee desde una fecha y N días (1 a 60) con hora de inicio y fin, lugar,
+  detalles y las notas de cada día (Agenda.between: si sale de lo ya bajado, lee Google Calendar directo). Se apoya en
+  el inicio de sesión con Google; no hay "Conectar con Google" ni iCal en la interfaz.
+- **Voces**: además de Kore, Aoede (mujer suave), Puck (hombre alegre) y Charon (hombre grave). Selector "Voz" en la
+  esfera (dice una frase de prueba) y herramienta `cambiar_voz`. Se guarda en `ia_voz`. Solo con Gemini; con Claude se usa la voz de Windows.
+- **Acento latino** (pedido: sonaba norteamericana): Gemini TTS recibe `languageCode: es-US` (si el modelo no lo acepta se
+  repite sin él) y la instrucción de leer en español latinoamericano con acento colombiano y buena pronunciación. La voz de
+  Windows (respaldo) elige primero una voz es-MX/es-US/es-CO…; si Windows no tiene ninguna voz en español, lee con una voz
+  en inglés: instalar "Español (México)" en Configuración > Hora e idioma > Voz.
+
+## Gemini 404, rapidez y acciones de la IA (2026-12-01, pedido de Mateo)
+- **Causa del 404**: Google apagó los Gemini 2.0 (1 jun 2026) y desde el 18 sep 2026 los 2.5 solo sirven a quien ya los
+  usaba; a una clave nueva le responden 404. La lista fija de modelos (2.5/2.0) terminaba en 404. Ahora `Gemini.kt` lee
+  la lista de modelos de la clave (ListModels, una vez) y elige el Flash más nuevo (p. ej. gemini-3.8-flash o
+  gemini-flash-latest); para transcribir y buscar usa el Flash-Lite más nuevo. Un modelo que da 404 se anota y no se
+  vuelve a probar; si todos fallan se informa "saturado" antes que 404 y se relee la lista una vez.
+- **Rapidez**: en Gemini 3+ se pide `thinkingLevel: minimal` (2.5: `thinkingBudget 0`; si el modelo no lo acepta se
+  repite sin él), sin temperatura en 3+, respuestas de 1024 tokens, transcripción y búsqueda con Flash-Lite, el
+  micrófono corta tras 0,85 s de silencio (antes 1,1 s), ya no se pierden intentos con modelos muertos, y la voz
+  natural (Flash-Lite TTS primero) se pide frase por frase: suena la primera mientras se prepara la siguiente.
+- **Acciones nuevas** (Assistant.kt, Browser.kt): `abrir` entiende Crece TV ("crecer tv"), escritorio, programas,
+  protección, uso del tiempo, agenda y configuración (abre esa sección de la ventana principal);
+  `buscar_en_navegador` abre Brave, Chrome o Edge con Google + SafeSearch; `abrir_pagina` abre una dirección.
+  Respetan los filtros: búsquedas sexuales y sitios bloqueados no se abren, y en modo investigación no se abre
+  entretenimiento. El navegador se lanza a través del Explorador (archivo abrir-navegador.cmd en
+  C:\ProgramData\VidaSaludable) para que no corra como administrador.
+- La IA sigue existiendo solo en Windows (el celular no tiene asistente).
+
 ## Gemini saturado (2026-11-29)
 
 - Con v0.2.103 Gemini respondía "alta demanda" (503/429). Ahora `Gemini.generate` reintenta el modelo elegido,

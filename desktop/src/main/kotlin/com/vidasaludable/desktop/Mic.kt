@@ -50,7 +50,7 @@ object Mic {
                     out.write(buf, 0, n)
                     totalMs += 50
                     silentMs = if (level < threshold) silentMs + 50 else 0
-                    if (silentMs >= 1100 || totalMs >= maxSeconds * 1000) break
+                    if (silentMs >= 850 || totalMs >= maxSeconds * 1000) break
                 }
             }
             if (!speaking || stopFlag) return null

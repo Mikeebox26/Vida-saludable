@@ -13,17 +13,97 @@ import java.util.Base64
 object Gemini {
 
     private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
-    /** Respaldo si el modelo elegido no existe o está saturado: otros Flash y los Flash-Lite (casi nunca saturados). */
-    private val FALLBACK_MODELS = listOf("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.0-flash", "gemini-2.0-flash-lite")
+
+    /**
+     * Respaldo solo si no se pudo leer la lista de modelos de la clave. Google apagó los 2.0 (junio 2026) y desde
+     * septiembre 2026 los 2.5 solo sirven a quien ya los usaba (a una clave nueva le dan 404): por eso van al final.
+     */
+    private val FALLBACK_CHAT = listOf("gemini-flash-latest", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-2.5-flash")
+    private val FALLBACK_LITE = listOf("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
+    private val FALLBACK_TTS = listOf("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts")
 
     /** Google está saturado o hubo un fallo pasajero: vale la pena reintentar u otro modelo. */
     fun busy(e: Throwable) = (e as? ApiError)?.code in setOf(429, 500, 502, 503, 504) ||
         e is java.net.SocketTimeoutException || e.message.orEmpty().contains("overloaded", true) || e.message.orEmpty().contains("high demand", true)
-    private const val TTS_MODEL = "gemini-2.5-flash-preview-tts"
+
+    /** El modelo no existe o esta clave ya no puede usarlo (el error 404 que veía la persona). */
+    fun modelGone(e: Throwable): Boolean {
+        val code = (e as? ApiError)?.code ?: return false
+        val m = e.message.orEmpty()
+        return code == 404 || (code in setOf(400, 403) && m.contains("model", true) && !m.contains("API key", true))
+    }
 
     val ready get() = Config.geminiKey.isNotBlank()
 
     class ApiError(val code: Int, msg: String) : Exception(msg)
+
+    // ---------- Modelos disponibles para la clave ----------
+
+    /** Modelos que la clave puede usar (se lee una vez de Google); null si todavía no se sabe. */
+    @Volatile private var available: Set<String>? = null
+    @Volatile private var availableKey = ""
+    /** Modelos que respondieron 404 en esta sesión: no se vuelven a probar (cada intento fallido sumaba segundos). */
+    private val dead = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Modelos que no aceptan los ajustes de pensamiento. */
+    private val noThinking = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** El último modelo que respondió bien para cada uso: se prueba primero. */
+    private val lastGood = java.util.concurrent.ConcurrentHashMap<Kind, String>()
+
+    enum class Kind { CHAT, FAST }
+
+    private fun listModels(key: String): Pair<Int, String> {
+        val c = URI("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000").toURL().openConnection() as HttpURLConnection
+        c.connectTimeout = 10000; c.readTimeout = 15000
+        c.setRequestProperty("x-goog-api-key", key)
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        return code to text
+    }
+
+    /** Nombres de los modelos que generan contenido con esta clave. */
+    private fun parseNames(text: String): Set<String> =
+        ((Json.parse(text) as? Map<*, *>)?.get("models") as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }
+            .filter { m -> (m["supportedGenerationMethods"] as? List<*>)?.any { it == "generateContent" } ?: true }
+            .mapNotNull { it["name"]?.toString()?.removePrefix("models/") }.toSet()
+
+    private fun models(): Set<String>? {
+        val key = Config.geminiKey
+        if (available != null && availableKey == key) return available
+        return try {
+            val (code, text) = listModels(key)
+            if (code !in 200..299) null else parseNames(text).also { available = it; availableKey = key; dead.clear() }
+        } catch (e: Exception) { Log.w("lista de modelos de Gemini: ${e.message}"); null }
+    }
+
+    /** Número de versión del nombre (gemini-3.8-flash → 3.8); los alias "latest" cuentan como los más nuevos. */
+    private fun version(name: String): Double =
+        if (name.contains("latest")) 99.0 else Regex("gemini-(\\d+(?:\\.\\d+)?)").find(name)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+
+    private val SKIP = Regex("tts|image|live|embedding|audio|native|robotics|computer|thinking|exp|learnlm|gemma|veo|imagen", RegexOption.IGNORE_CASE)
+
+    /** Ordena: versión más nueva primero; a igual versión, la estable antes que la "preview". */
+    private fun rank(names: Collection<String>) =
+        names.sortedWith(compareByDescending<String> { version(it) }.thenBy { if (it.contains("preview")) 1 else 0 }.thenBy { it.length })
+
+    /** Modelos para conversar (Flash) o para tareas rápidas como transcribir (Flash-Lite primero). */
+    fun candidates(kind: Kind): List<String> {
+        val names = models()
+        val (flash, lite) = if (names == null) FALLBACK_CHAT to FALLBACK_LITE else {
+            val ok = names.filter { it.startsWith("gemini") && it.contains("flash") && !SKIP.containsMatchIn(it) }
+            rank(ok.filter { !it.contains("lite") }) to rank(ok.filter { it.contains("lite") })
+        }
+        val order = if (kind == Kind.CHAT) flash + lite else lite + flash
+        val list = (listOfNotNull(lastGood[kind]) + order).distinct().filter { it !in dead }
+        return list.ifEmpty { (if (kind == Kind.CHAT) FALLBACK_CHAT + FALLBACK_LITE else FALLBACK_LITE + FALLBACK_CHAT).filter { it !in dead } }
+    }
+
+    /** Modelos de voz natural: Flash-Lite TTS (el más rápido) primero. */
+    fun ttsModels(): List<String> {
+        val names = models() ?: return FALLBACK_TTS.filter { it !in dead }
+        val tts = names.filter { it.startsWith("gemini") && it.contains("tts") }
+        return tts.sortedWith(compareByDescending<String> { version(it) }.thenBy { if (it.contains("lite")) 0 else 1 }
+            .thenBy { if (it.contains("preview")) 1 else 0 }).filter { it !in dead }
+    }
 
     /**
      * Deja el asistente listo con una clave nueva: comprueba que sirve, mira qué modelos permite la clave,
@@ -31,23 +111,14 @@ object Gemini {
      * La clave solo se guarda (cifrada) si funciona. Devuelve un mensaje para la persona.
      */
     fun setup(key: String): String {
-        val c = URI("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200").toURL().openConnection() as HttpURLConnection
-        c.connectTimeout = 15000; c.readTimeout = 20000
-        c.setRequestProperty("x-goog-api-key", key)
-        val code = c.responseCode
-        val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        val (code, text) = listModels(key)
         if (code !in 200..299) {
             val msg = ((Json.parse(text) as? Map<*, *>)?.get("error") as? Map<*, *>)?.get("message")?.toString() ?: "HTTP $code"
             return if (code == 400 || code == 403) "Esa clave no funciona (Google dice: $msg). Revisa que la copiaste completa." else "No pude comprobar la clave: $msg"
         }
-        val names = ((Json.parse(text) as? Map<*, *>)?.get("models") as? List<*>).orEmpty()
-            .mapNotNull { (it as? Map<*, *>)?.get("name")?.toString()?.removePrefix("models/") }.toSet()
-        val chat = (listOf(Config.geminiModel) + FALLBACK_MODELS).firstOrNull { it in names }
-            ?: names.filter { it.startsWith("gemini") && it.contains("flash") && !it.contains("tts") && !it.contains("image") && !it.contains("live") }.maxOrNull()
-            ?: FALLBACK_MODELS.first()
         val oldKey = Config.geminiKey; val oldModel = Config.geminiModel
         Config.geminiKey = key
-        Config.geminiModel = chat
+        available = parseNames(text); availableKey = key; dead.clear(); lastGood.clear()
         // Prueba de verdad: una conversación con las herramientas de la app, igual que en la esfera.
         val hello = try {
             Ai.GeminiChat().send("Hola, responde solo: listo").text
@@ -62,27 +133,35 @@ object Gemini {
             Config.geminiKey = oldKey; Config.geminiModel = oldModel
             return "La clave abre Gemini, pero la conversación falló. " + explain(e)
         }
+        val chat = Config.geminiModel
         Log.w("prueba de Gemini con $chat: ${hello.take(40)}")
-        val voice = TTS_MODEL in names
+        val voice = ttsModels().isNotEmpty()
         Config.aiNaturalVoice = voice
         Config.showOrb = true
         AiOrb.show()
         AiOrb.keyChanged()
         return "¡Asistente listo y probado! Usa $chat" + (if (voice) " con voz natural" else "") +
-            ". Puedes escribirle o hablarle desde la esfera abajo a la derecha, buscar en internet y, si lo activas, que vea tu pantalla."
+            ". Puedes escribirle o hablarle desde la esfera abajo a la derecha, pedirle que abra Crece TV u otras partes de " +
+            "Vida Saludable, que busque en Brave o Chrome y, si lo activas, que vea tu pantalla."
     }
 
-    /**
-     * Ajustes de conversación: respuestas cortas y rápidas. En los modelos 2.5 Flash se apaga el "pensamiento"
-     * (si no, tarda mucho y gasta la respuesta pensando).
-     */
-    fun chatConfig(): Map<String, Any?> = mapOf("temperature" to 0.8, "maxOutputTokens" to 2048)
+    /** Ajustes de conversación: respuestas cortas y rápidas. */
+    fun chatConfig(): Map<String, Any?> = mapOf("temperature" to 0.8, "maxOutputTokens" to 1024)
 
-    /** En 2.5 Flash apaga el pensamiento (en otros modelos no se toca, porque no todos lo aceptan). */
+    /**
+     * Ajusta el pedido al modelo para que responda rápido: en 2.5 Flash se apaga el "pensamiento"
+     * (thinkingBudget 0); en Gemini 3 o más nuevo se pide el mínimo (thinkingLevel) y se quita la temperatura,
+     * que Google ya no recomienda cambiar en esos modelos.
+     */
     private fun tuned(body: Map<String, Any?>, model: String): Map<String, Any?> {
-        if (!model.startsWith("gemini-2.5-flash")) return body
-        val cfg = (body["generationConfig"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }.orEmpty()
-        return body + ("generationConfig" to cfg + ("thinkingConfig" to mapOf("thinkingBudget" to 0)))
+        val cfg = (body["generationConfig"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }.orEmpty().toMutableMap()
+        val v = version(model)
+        if (v >= 3) cfg.remove("temperature")
+        if (model !in noThinking) when {
+            model.startsWith("gemini-2.5-flash") -> cfg["thinkingConfig"] = mapOf("thinkingBudget" to 0)
+            v >= 3 -> cfg["thinkingConfig"] = mapOf("thinkingLevel" to "minimal")
+        }
+        return if (cfg.isEmpty()) body - "generationConfig" else body + ("generationConfig" to cfg)
     }
 
     /** Explica un error de Gemini en palabras simples, con lo que dijo Google. */
@@ -91,6 +170,8 @@ object Gemini {
         val m = e.message.orEmpty()
         return when {
             code == 400 && m.contains("API key", true) -> "La clave de Gemini no sirve. Revísala y pégala de nuevo."
+            modelGone(e) -> "Ninguno de los modelos de Gemini que probé está disponible para tu clave (Google respondió $code: $m). " +
+                "Vuelve a pegar la clave en el asistente para que revise de nuevo qué modelos tienes."
             code == 401 || code == 403 -> "Google no aceptó la clave ($m). Revisa que la copiaste completa."
             code == 429 && (m.contains("quota", true) || m.contains("exhausted", true)) ->
                 "Se acabó el uso gratis de Gemini por ahora (cuota de tu clave). Espera un rato o mañana se renueva."
@@ -103,37 +184,55 @@ object Gemini {
         }
     }
 
-    /** POST a un modelo; si el modelo elegido ya no existe (404), prueba los de respaldo. */
-    fun generate(body: Map<String, Any?>, model: String = Config.geminiModel): Map<*, *> {
-        val models = (listOf(model) + FALLBACK_MODELS).distinct()
-        var last: Exception? = null
-        // Dos vueltas: si todos los modelos están saturados, se espera un poco y se intenta otra vez.
+    /**
+     * POST al mejor modelo disponible. Si uno ya no existe (404) se anota y no se vuelve a probar; si está
+     * saturado se pasa al siguiente. Al final se informa el error más útil (saturado antes que 404).
+     */
+    fun generate(body: Map<String, Any?>, kind: Kind = Kind.CHAT): Map<*, *> {
+        var busyErr: Exception? = null
+        var goneErr: Exception? = null
         for (round in 0 until 2) {
+            val models = candidates(kind)
             for (m in models) {
-                // Con el modelo principal, un reintento corto antes de pasar al siguiente.
-                for (attempt in 0 until (if (m == model) 2 else 1)) {
+                for (attempt in 0 until (if (m == models.first()) 2 else 1)) {
                     try {
-                        return post(m, tuned(body, m))
+                        val r = post(m, tuned(body, m))
+                        if (lastGood[kind] != m) { lastGood[kind] = m; if (kind == Kind.CHAT) Config.geminiModel = m }
+                        return r
                     } catch (e: Exception) {
-                        last = e
                         val code = (e as? ApiError)?.code ?: 0
-                        if (code == 404 || (code == 400 && e.message.orEmpty().contains("model", true) && !e.message.orEmpty().contains("API key", true))) break
+                        val msg = e.message.orEmpty()
+                        if (code == 400 && (msg.contains("thinking", true) || msg.contains("minimal", true)) && m !in noThinking) {
+                            // Este modelo no acepta el ajuste de pensamiento: se repite sin él.
+                            noThinking += m
+                            try { return post(m, tuned(body, m)).also { lastGood[kind] = m } } catch (e2: Exception) { if (!busy(e2) && !modelGone(e2)) throw e2 }
+                            break
+                        }
+                        if (modelGone(e)) {
+                            Log.w("Gemini $m no disponible ($code): ${msg.take(100)}")
+                            dead += m; if (lastGood[kind] == m) lastGood.remove(kind)
+                            goneErr = e; break
+                        }
                         if (!busy(e)) throw e
-                        Log.w("Gemini $m ocupado ($code): ${e.message?.take(80)}")
-                        if (attempt == 0 && m == model) Thread.sleep(1500)
+                        busyErr = e
+                        Log.w("Gemini $m ocupado ($code): ${msg.take(80)}")
+                        if (attempt == 0) Thread.sleep(800)
                     }
                 }
             }
-            if (round == 0) Thread.sleep(4000)
+            if (busyErr == null) {
+                // Todo dio 404: puede que la lista de modelos haya cambiado; se vuelve a leer una vez.
+                if (round == 0) { available = null; continue }
+            } else if (round == 0) Thread.sleep(2500)
         }
-        throw last ?: ApiError(0, "sin modelo")
+        throw busyErr ?: goneErr ?: ApiError(0, "sin modelo")
     }
 
-    fun post(model: String, body: Map<String, Any?>): Map<*, *> {
+    fun post(model: String, body: Map<String, Any?>, readTimeoutMs: Int = 45000): Map<*, *> {
         val c = URI("$BASE$model:generateContent").toURL().openConnection() as HttpURLConnection
         c.requestMethod = "POST"
         c.doOutput = true
-        c.connectTimeout = 15000; c.readTimeout = 45000
+        c.connectTimeout = 10000; c.readTimeout = readTimeoutMs
         c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
         c.setRequestProperty("x-goog-api-key", Config.geminiKey)
         c.outputStream.use { it.write(Json.write(body).toByteArray(Charsets.UTF_8)) }
@@ -168,7 +267,7 @@ object Gemini {
             "contents" to listOf(mapOf("role" to "user", "parts" to listOf(mapOf("text" to
                 "Busca en internet y responde en español, en 2 a 4 frases claras: $query")))),
             "tools" to listOf(mapOf("google_search" to emptyMap<String, Any>())),
-        ))
+        ), Kind.FAST)
         val cand = (resp["candidates"] as? List<*>)?.firstOrNull() as? Map<*, *>
         val chunks = ((cand?.get("groundingMetadata") as? Map<*, *>)?.get("groundingChunks") as? List<*>).orEmpty()
         val links = chunks.mapNotNull { (it as? Map<*, *>)?.get("web") as? Map<*, *> }
@@ -189,22 +288,86 @@ object Gemini {
                 mapOf("inlineData" to mapOf("mimeType" to "audio/wav", "data" to Base64.getEncoder().encodeToString(wav))),
             ))),
             "generationConfig" to mapOf("temperature" to 0),
-        ))
+        ), Kind.FAST)
         return text(resp).trim().let { if (it == "-" || it.length < 2) "" else it }
     }
 
+    /** Voces naturales para elegir: la de siempre (Kore) y tres más. */
+    val VOICES = listOf(
+        "Kore" to "Kore: mujer, clara y firme",
+        "Aoede" to "Aoede: mujer, suave y tranquila",
+        "Puck" to "Puck: hombre, alegre",
+        "Charon" to "Charon: hombre, grave y calmado",
+    )
+
+    /** Busca la voz por nombre o por cómo la describe la persona ("hombre", "suave"...). */
+    fun voiceFor(raw: String): String? {
+        val q = raw.trim().lowercase()
+        if (q.isEmpty()) return null
+        VOICES.firstOrNull { it.first.lowercase() == q || q.contains(it.first.lowercase()) }?.let { return it.first }
+        return when {
+            q.contains("grave") || q.contains("calmad") -> "Charon"
+            q.contains("alegre") || q.contains("hombre") || q.contains("mascul") -> "Puck"
+            q.contains("suave") || q.contains("tranquil") -> "Aoede"
+            q.contains("mujer") || q.contains("femen") || q.contains("firme") -> "Kore"
+            else -> null
+        }
+    }
+
+    /** Modelos de voz que no aceptan languageCode. */
+    private val noLanguage = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * Pedido de voz: español latinoamericano (es-US, el español de América que acepta Gemini TTS) y una instrucción
+     * de acento colombiano neutro y pronunciación clara; sin esto algunas voces sonaban con acento norteamericano.
+     */
+    private fun ttsBody(text: String, voice: String, withLanguage: Boolean): Map<String, Any?> {
+        val speech = mutableMapOf<String, Any?>("voiceConfig" to mapOf("prebuiltVoiceConfig" to mapOf("voiceName" to voice)))
+        if (withLanguage) speech["languageCode"] = "es-US"
+        return mapOf(
+            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to
+                "Lee en voz alta, en español latinoamericano con acento colombiano natural (nada de acento de Estados Unidos ni de " +
+                    "España), con pronunciación clara, bien vocalizada, cálida y a ritmo tranquilo. Lee solo este texto:\n$text")))),
+            "generationConfig" to mapOf("responseModalities" to listOf("AUDIO"), "speechConfig" to speech),
+        )
+    }
+
     /** Voz natural: devuelve audio PCM de 16 bits a 24 kHz, o null si no está disponible. */
-    fun speech(text: String, voice: String = "Kore"): ByteArray? = try {
-        val resp = post(TTS_MODEL, mapOf(
-            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to "Di con voz cálida y natural, en español: $text")))),
-            "generationConfig" to mapOf(
-                "responseModalities" to listOf("AUDIO"),
-                "speechConfig" to mapOf("voiceConfig" to mapOf("prebuiltVoiceConfig" to mapOf("voiceName" to voice))),
-            ),
-        ))
-        val data = parts(resp).firstNotNullOfOrNull { (it["inlineData"] as? Map<*, *>)?.get("data") as? String }
-        data?.let { Base64.getDecoder().decode(it) }
-    } catch (e: Exception) {
-        Log.w("voz de Gemini: ${e.message}"); null
+    fun speech(text: String, voice: String = Config.aiVoice): ByteArray? {
+        for (m in ttsModels().take(3)) {
+            try {
+                val resp = try { post(m, ttsBody(text, voice, m !in noLanguage), readTimeoutMs = 25000) } catch (e: ApiError) {
+                    // Si el modelo no acepta el código de idioma, se repite sin él (el acento lo pide la instrucción).
+                    if (e.code == 400 && m !in noLanguage && (e.message.orEmpty().contains("language", true))) {
+                        noLanguage += m; post(m, ttsBody(text, voice, false), readTimeoutMs = 25000)
+                    } else throw e
+                }
+                val data = parts(resp).firstNotNullOfOrNull { (it["inlineData"] as? Map<*, *>)?.get("data") as? String }
+                if (data != null) return Base64.getDecoder().decode(data)
+            } catch (e: Exception) {
+                Log.w("voz de Gemini ($m): ${e.message}")
+                if (modelGone(e)) { dead += m } else return null
+            }
+        }
+        return null
+    }
+
+    /**
+     * Parte la respuesta en trozos cortos (frases) para empezar a hablar apenas está listo el primero,
+     * en vez de esperar el audio de toda la respuesta.
+     */
+    fun speechChunks(text: String, max: Int = 160): List<String> {
+        val sentences = text.split(Regex("(?<=[.!?…:;])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+        val out = mutableListOf<String>()
+        var cur = StringBuilder()
+        for (s in sentences) {
+            // La primera frase va sola, para que la voz empiece cuanto antes.
+            if (cur.isNotEmpty() && (out.isEmpty() || cur.length + s.length > max)) { out += cur.toString(); cur = StringBuilder() }
+            if (cur.isNotEmpty()) cur.append(' ')
+            cur.append(s)
+        }
+        if (cur.isNotEmpty()) out += cur.toString()
+        // Pocas peticiones por respuesta (la voz gratis tiene un límite por minuto).
+        return if (out.size <= 3) out else out.take(2) + out.drop(2).joinToString(" ")
     }
 }
