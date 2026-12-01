@@ -257,8 +257,11 @@ object Account {
         Config.accountSignedIn = true
     }
 
-    fun check(pass: String): Boolean {
-        val parts = Config.accountHash.split(':')
+    fun check(pass: String): Boolean = check(Config.accountHash, pass)
+
+    /** Comprueba la contraseña contra una huella guardada (también la de otro perfil). */
+    fun check(stored: String, pass: String): Boolean {
+        val parts = stored.split(':')
         if (parts.size != 2) return false
         val salt = Base64.getDecoder().decode(parts[0])
         return MessageDigest.isEqual(hash(pass, salt), Base64.getDecoder().decode(parts[1]))

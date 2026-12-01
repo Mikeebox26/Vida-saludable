@@ -15,17 +15,97 @@ object Config {
     private val file = File(dir, "ajustes.properties")
     private val p = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
 
-    @Synchronized private fun get(k: String): String? = p.getProperty(k)
+    // ---------- Perfiles ----------
+    /**
+     * Varias personas en el mismo computador: cada perfil guarda su cuenta (correo o Google), agenda, notas, límites,
+     * uso del día, modo investigación, tema y asistente en perfiles\<n>.properties. Lo del equipo (PIN, protección,
+     * palabras y sitios prohibidos, claves de IA, ID de cliente) es uno solo para todos. Ver Profiles.
+     */
+    private val PROFILE_KEYS = setOf(
+        "cuenta_correo", "cuenta_huella", "cuenta_sesion", "google_correo", "google_token", "google_calendario",
+        "facebook_nombre", "facebook_correo", "agenda_ics", "avisados", "temas", "tema_turno", "canales", "youtube_desvio",
+        "tema_color", "modo_oscuro", "subtitulos", "fondo_escritorio", "ocultar_escritorio",
+        "limites", "uso_dia", "uso", "investigacion", "investigacion_por", "respaldo",
+        "ia_ve_pantalla", "ia_voz_natural", "ia_voz", "esfera_ia", "notas", "nombre",
+    )
+    private val profDir = File(dir, "perfiles").apply { mkdirs() }
+    private fun profFile(id: String) = File(profDir, "$id.properties")
+    private fun loadProps(f: File) = Properties().apply { if (f.exists()) f.inputStream().use { load(it) } }
+
+    /** Perfil activo (el que tiene la sesión abierta en este computador). */
+    var profileId: String = "1"
+        private set
+    private var prof = Properties()
+
+    init {
+        // Primera vez con perfiles: lo que había pasa a ser el perfil 1 (se escribe antes de borrarlo de los ajustes).
+        if (p.getProperty("perfiles") == null) {
+            val first = Properties()
+            for (k in PROFILE_KEYS) p.getProperty(k)?.let { first.setProperty(k, it) }
+            storeAtomic(first, profFile("1"))
+            for (k in PROFILE_KEYS) p.remove(k)
+            p.setProperty("perfiles", "1")
+            p.setProperty("perfil_activo", "1")
+            storeAtomic(p, file)
+        }
+        profileId = p.getProperty("perfil_activo")?.takeIf { it in profileIds() } ?: profileIds().first()
+        prof = loadProps(profFile(profileId))
+    }
+
+    @Synchronized fun profileIds(): List<String> = (p.getProperty("perfiles") ?: "1").split(',').map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("1") }
+
+    /** Lee un ajuste de otro perfil (para la lista de perfiles y comprobar su contraseña). */
+    @Synchronized fun profileValue(id: String, k: String): String? = if (id == profileId) prof.getProperty(k) else loadProps(profFile(id)).getProperty(k)
+
+    /** Crea un perfil vacío y devuelve su número. No lo activa. */
+    @Synchronized fun newProfile(): String {
+        val id = ((profileIds().mapNotNull { it.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
+        storeAtomic(Properties(), profFile(id))
+        p.setProperty("perfiles", (profileIds() + id).joinToString(","))
+        save()
+        return id
+    }
+
+    /** Deja activo otro perfil (la app se reabre después para cargarlo entero). */
+    @Synchronized fun activateProfile(id: String) {
+        if (id !in profileIds()) return
+        saveUsage()
+        p.setProperty("perfil_activo", id)
+        save()
+        profileId = id
+        prof = loadProps(profFile(id))
+        usageDay = null
+    }
+
+    @Synchronized fun deleteProfile(id: String) {
+        if (id == profileId || id !in profileIds()) return
+        p.setProperty("perfiles", profileIds().filter { it != id }.joinToString(","))
+        save()
+        profFile(id).delete()
+    }
+
+    /** Nombre que se muestra del perfil activo (lo elige quien lo crea). */
+    var profileName: String
+        get() = get("nombre").orEmpty()
+        set(v) = set("nombre", v.trim().ifEmpty { null })
+
+    @Synchronized private fun get(k: String): String? = (if (k in PROFILE_KEYS) prof else p).getProperty(k)
 
     @Synchronized private fun set(k: String, v: String?) {
-        if (v == null) p.remove(k) else p.setProperty(k, v)
+        val target = if (k in PROFILE_KEYS) prof else p
+        if (v == null) target.remove(k) else target.setProperty(k, v)
         save()
     }
 
     @Synchronized fun save() {
-        val tmp = File(dir, "ajustes.tmp")
-        tmp.outputStream().use { p.store(it, "Vida Saludable") }
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        storeAtomic(p, file)
+        storeAtomic(prof, profFile(profileId))
+    }
+
+    private fun storeAtomic(props: Properties, f: File) {
+        val tmp = File(f.parentFile, f.name + ".tmp")
+        tmp.outputStream().use { props.store(it, "Vida Saludable") }
+        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
     }
 
     fun today(): String = LocalDate.now().toString()
@@ -98,8 +178,8 @@ object Config {
 
     @Synchronized fun saveUsage() {
         loadUsage()
-        p.setProperty("uso_dia", usageDay!!)
-        p.setProperty("uso", usage.entries.joinToString(";") { "${it.key}=${it.value}" })
+        prof.setProperty("uso_dia", usageDay!!)
+        prof.setProperty("uso", usage.entries.joinToString(";") { "${it.key}=${it.value}" })
         save()
     }
 
@@ -255,7 +335,7 @@ object Config {
 
     @Synchronized fun exportBackup(): String {
         val out = Properties()
-        for (k in BACKUP_KEYS) p.getProperty(k)?.let { out.setProperty(k, it) }
+        for (k in BACKUP_KEYS) get(k)?.let { out.setProperty(k, it) }
         val w = java.io.StringWriter()
         out.store(w, "Ajustes de Vida Saludable")
         return w.toString()
@@ -263,7 +343,10 @@ object Config {
 
     @Synchronized fun importBackup(text: String) {
         val inp = Properties().apply { load(java.io.StringReader(text)) }
-        for (k in BACKUP_KEYS) inp.getProperty(k)?.let { p.setProperty(k, it) }
+        // Con varios perfiles, la copia de una persona no cambia el PIN ni las listas prohibidas del equipo.
+        val shared = profileIds().size == 1
+        for (k in BACKUP_KEYS) inp.getProperty(k)?.let { if (k in PROFILE_KEYS) prof.setProperty(k, it) else if (shared) p.setProperty(k, it) }
         save()
+        if (shared) com.vidasaludable.app.Blocklist.userSites = blockedSites.toSet()
     }
 }
