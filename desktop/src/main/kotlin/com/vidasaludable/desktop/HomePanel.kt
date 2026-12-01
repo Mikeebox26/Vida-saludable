@@ -94,7 +94,6 @@ class HomePanel : JPanel(BorderLayout(0, 16)) {
         add(center, BorderLayout.CENTER)
 
         val options = JPanel(FlowLayout(FlowLayout.LEFT, 12, 0)).apply { isOpaque = false }
-        options.add(check("Abrir esta pantalla al encender el computador", Config.launcherOnStart) { Config.launcherOnStart = it })
         options.add(check("Ocultar los archivos del escritorio de Windows", Config.hideDesktop) { v ->
             Config.hideDesktop = v
             Thread { Apps.hideDesktopFiles(v) }.start()

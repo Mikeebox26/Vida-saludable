@@ -142,9 +142,10 @@ object Config {
 
     // ---------- Pantalla de inicio ----------
     /** Abrir la pantalla de inicio al encender el computador. */
+    // Pedido de Mateo (2026-12-01): el escritorio Vida Saludable sale siempre, sí o sí; ya no se puede apagar.
     var launcherOnStart: Boolean
-        get() = get("inicio_al_encender") != "no"
-        set(v) = set("inicio_al_encender", if (v) "si" else "no")
+        get() = true
+        set(@Suppress("UNUSED_PARAMETER") v) { set("inicio_al_encender", null) }
 
     /** Imagen de fondo elegida para el escritorio Vida Saludable (vacío = el fondo de Windows). */
     var deskWallpaper: String

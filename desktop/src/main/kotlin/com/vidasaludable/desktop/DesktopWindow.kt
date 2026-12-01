@@ -74,11 +74,7 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
                     g2.color = Color(0, 0, 0, 70); g2.fillRect(0, 0, width, height)
                 } else {
                     // Los colores del tema elegido en Configuración (el mismo de toda la app).
-                    g2.paint = GradientPaint(0f, 0f, Theme.DEEP, width.toFloat(), height.toFloat(), Theme.DEEPEST)
-                    g2.fillRect(0, 0, width, height)
-                    g2.color = Color(255, 255, 255, 10)
-                    g2.fillOval(width - 700, -300, 1000, 1000)
-                    g2.fillOval(-200, height - 300, 600, 600)
+                    paintTheme(g2, width, height)
                 }
             }
         }
@@ -124,7 +120,7 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         addWindowStateListener { e ->
             if (e.newState and ICONIFIED != 0 && shown) Timer(120) { extendedState = NORMAL; sendToBack() }.apply { isRepeats = false; start() }
         }
-        Timer(700) { guard() }.start()
+        Timer(250) { guard() }.start()
         startDesktopHook()
         // Programas nuevos (o desinstalados): el escritorio se actualiza solo.
         Thread({
@@ -149,6 +145,29 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         sendToBack()
         // Reemplaza al escritorio de Windows: sus íconos y archivos se ocultan (sin reiniciar el Explorador).
         Thread { windowsIcons(false) }.start()
+        // Y el fondo de Windows pasa a ser el mismo de Vida Saludable: aunque Windows muestre su escritorio un
+        // instante (al encender, Win+D, "Mostrar escritorio"), se ve igual que el de Vida Saludable.
+        Thread { matchWindowsWallpaper() }.start()
+    }
+
+    /** Pone de fondo de Windows la misma imagen de este escritorio (colores del tema o la imagen elegida). */
+    private fun matchWindowsWallpaper() {
+        if (!Win.isWindows) return
+        val choice = Config.deskWallpaper
+        if (choice == "windows") return
+        try {
+            val file = if (choice.isNotBlank() && File(choice).isFile) File(choice) else {
+                val r = GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.displayMode
+                val w = r.width.coerceAtLeast(800); val h = r.height.coerceAtLeast(600)
+                val img = java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_RGB)
+                val g = img.createGraphics()
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+                paintTheme(g, w, h)
+                g.dispose()
+                File(Config.dir, "fondo-vida-saludable-${Config.themeName}.png").also { if (!it.exists()) ImageIO.write(img, "png", it) }
+            }
+            setWindowsWallpaper(file.absolutePath)
+        } catch (e: Throwable) { Log.w("fondo igual al de Windows: ${e.message}") }
     }
 
     fun chooseWallpaper() {
@@ -458,6 +477,15 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
     }
 
     companion object {
+        /** Fondo con los colores del tema (el mismo para este escritorio y para el fondo de Windows). */
+        fun paintTheme(g2: Graphics2D, width: Int, height: Int) {
+            g2.paint = GradientPaint(0f, 0f, Theme.DEEP, width.toFloat(), height.toFloat(), Theme.DEEPEST)
+            g2.fillRect(0, 0, width, height)
+            g2.color = Color(255, 255, 255, 10)
+            g2.fillOval(width - 700, -300, 1000, 1000)
+            g2.fillOval(-200, height - 300, 600, 600)
+        }
+
         /** Por defecto, los colores del tema (null). También: una imagen elegida o el fondo de Windows. */
         private fun wallpaperImage(): Image? {
             val choice = Config.deskWallpaper
