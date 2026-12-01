@@ -102,11 +102,7 @@ object AiOrb {
 
     /** Imagen del asistente para el ícono del escritorio. */
     fun iconImage(size: Int): java.awt.image.BufferedImage {
-        val img = java.awt.image.BufferedImage(size, size, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-        val g = img.createGraphics()
-        drawBadge(g, size / 2f, size / 2f, size / 2f - 2, Theme.GREEN, Theme.BLUE, State.IDLE, 0.0)
-        g.dispose()
-        return img
+        return AppIcons.image(AppIcons.App.ASISTENTE, size)
     }
 
     fun hide() = SwingUtilities.invokeLater { orb?.isVisible = false; panel?.isVisible = false; stopLive() }
@@ -132,7 +128,7 @@ object AiOrb {
             State.LISTENING -> Color(0x3D, 0xD6, 0xB0) to Color(0x1B, 0x5E, 0xC9)
             State.THINKING -> Color(0xB3, 0x8B, 0xFF) to Color(0x4B, 0x2A, 0x9E)
             State.SPEAKING -> Color(0x6E, 0xE7, 0xF9) to Color(0x6C, 0x3B, 0xD8)
-            State.IDLE -> Theme.GREEN to Theme.BLUE
+            State.IDLE -> Color(0xB0, 0x6C, 0xFF) to Color(0x22, 0xD3, 0xEE)
         }
         val halo = (base * 1.18).toFloat()
         g.paint = RadialGradientPaint(Point2D.Float(cx, cy), halo / 2, floatArrayOf(0.55f, 1f),
@@ -142,44 +138,32 @@ object AiOrb {
     }
 
     /**
-     * El símbolo del asistente: un círculo de color con una burbuja de conversación blanca. Dentro de la burbuja,
-     * tres puntos (que saltan mientras piensa), ondas de sonido mientras habla, o un micrófono mientras escucha.
+     * El símbolo del asistente: una esfera de colores (fucsia, violeta, azul, menta) que gira despacio, con un
+     * destello blanco. Mientras piensa, los colores giran rápido y el destello da vueltas; mientras habla, ondas de
+     * sonido; mientras escucha, un micrófono.
      */
     private fun drawBadge(g: Graphics2D, cx: Float, cy: Float, r: Float, c1: Color, c2: Color, st: State, ph: Double) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        g.paint = java.awt.GradientPaint(cx - r, cy - r, c1, cx + r, cy + r, c2)
-        g.fill(java.awt.geom.Ellipse2D.Float(cx - r, cy - r, r * 2, r * 2))
-        g.color = Color(255, 255, 255, 70)
-        g.stroke = java.awt.BasicStroke(maxOf(1.5f, r / 18f))
-        g.draw(java.awt.geom.Ellipse2D.Float(cx - r + 1, cy - r + 1, r * 2 - 2, r * 2 - 2))
-        if (st == State.LISTENING) {
-            val s = (r * 1.0f).toInt()
-            Ico(Ico.Kind.MIC, s, Color.WHITE).paintIcon(null, g, (cx - s / 2f).toInt(), (cy - s / 2f).toInt())
-            return
-        }
-        // Burbuja con colita abajo a la izquierda.
-        val bw = r * 1.12f; val bh = r * 0.80f
-        val bx = cx - bw / 2; val by = cy - bh / 2 - r * 0.06f
-        val bubble = java.awt.geom.Area(java.awt.geom.RoundRectangle2D.Float(bx, by, bw, bh, bh * 0.7f, bh * 0.7f))
-        bubble.add(java.awt.geom.Area(java.awt.geom.Path2D.Float().apply {
-            moveTo(bx + bw * 0.22f, by + bh * 0.8f); lineTo(bx + bw * 0.14f, by + bh + r * 0.24f); lineTo(bx + bw * 0.46f, by + bh * 0.9f); closePath()
-        }))
-        g.color = Color.WHITE
-        g.fill(bubble)
-        g.color = c2
-        val midY = by + bh / 2
-        if (st == State.SPEAKING) {
-            for (i in 0 until 4) {
-                val h = bh * (0.25f + 0.45f * Math.abs(Math.sin(ph * 3 + i * 1.3)).toFloat())
-                val w = bw * 0.09f
-                val x = cx - bw * 0.27f + i * bw * 0.18f
-                g.fill(java.awt.geom.RoundRectangle2D.Float(x, midY - h / 2, w, h, w, w))
+        val spin = when (st) { State.THINKING -> ph * 2.5; State.SPEAKING -> ph * 1.4; State.LISTENING -> ph * 1.1; State.IDLE -> ph * 0.5 }
+        AppIcons.orb(g, cx, cy, r, spin)
+        when (st) {
+            State.LISTENING -> {
+                val s = (r * 1.0f).toInt()
+                Ico(Ico.Kind.MIC, s, Color.WHITE).paintIcon(null, g, (cx - s / 2f).toInt(), (cy - s / 2f).toInt())
             }
-        } else {
-            val d = bw * 0.15f
-            for (i in -1..1) {
-                val jump = if (st == State.THINKING) (Math.max(0.0, Math.sin(ph * 4 - i * 0.9)) * bh * 0.18).toFloat() else 0f
-                g.fill(java.awt.geom.Ellipse2D.Float(cx + i * bw * 0.26f - d / 2, midY - d / 2 - jump, d, d))
+            State.SPEAKING -> {
+                g.color = Color.WHITE
+                for (i in 0 until 5) {
+                    val h = r * (0.35f + 0.75f * Math.abs(Math.sin(ph * 3 + i * 1.3)).toFloat())
+                    val w = r * 0.14f
+                    val x = cx - r * 0.56f + i * r * 0.28f - w / 2
+                    g.fill(java.awt.geom.RoundRectangle2D.Float(x, cy - h / 2, w, h, w, w))
+                }
+            }
+            State.THINKING -> AppIcons.sparkle(g, cx, cy, r * 0.5f, ph * 1.5)
+            State.IDLE -> {
+                val beat = 1f + 0.06f * Math.sin(ph * 1.2).toFloat()
+                AppIcons.sparkle(g, cx, cy + r * 0.02f, r * 0.5f * beat, 0.0)
             }
         }
     }
@@ -204,7 +188,7 @@ object AiOrb {
         f.isUndecorated = true
         f.type = Window.Type.UTILITY
         f.isAlwaysOnTop = true
-        f.iconImage = Tray.icon
+        f.iconImages = AppIcons.windowImages(AppIcons.App.ASISTENTE)
         val root = Theme.Card(BorderLayout(0, 10)).apply { border = BorderFactory.createEmptyBorder(14, 14, 14, 14) }
         val head = JPanel(BorderLayout()).apply { isOpaque = false }
         head.add(Theme.label("Asistente", 18f, Theme.PURPLE, bold = true, icon = Ico.Kind.SPARKLE), BorderLayout.WEST)

@@ -59,7 +59,7 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
     init {
         isUndecorated = true
         type = Window.Type.UTILITY // sin botón en la barra de tareas
-        iconImage = Tray.icon
+        iconImages = Tray.images
         defaultCloseOperation = DO_NOTHING_ON_CLOSE
         val bg = object : JPanel(BorderLayout()) {
             override fun paintComponent(g: Graphics) {
@@ -315,13 +315,20 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         Thread {
             val shortcuts = try { Apps.loadDesktop() } catch (e: Exception) { Log.w("escritorio: ${e.message}"); emptyList() }
             val list = mutableListOf(
-                Item("Vida Saludable", { null }, Tray.icon, Theme.GREEN, { false }) { openSettings() },
-                Item("Crece TV", { null }, CreceWindow.draw(48), Theme.PURPLE, { Config.researchMode && Config.protectionOn }) {
+                Item("Vida Saludable", { null }, AppIcons.image(AppIcons.App.VIDA, 96), Theme.GREEN, { false }) { openSettings() },
+                Item("Crece TV", { null }, AppIcons.image(AppIcons.App.CRECE_TV, 96), Theme.PURPLE, { Config.researchMode && Config.protectionOn }) {
                     CreceWindow.open()
                 },
-                Item("Asistente IA", { null }, AiOrb.iconImage(48), Theme.PURPLE, { false }) { AiOrb.openFromDesktop() },
+                Item("Asistente IA", { null }, AppIcons.image(AppIcons.App.ASISTENTE, 96), Theme.PURPLE, { false }) { AiOrb.openFromDesktop() },
             )
-            val seen = mutableSetOf("vida saludable", "crece tv", "asistente ia")
+            // Las apps internas de Vida Saludable, cada una con su ícono.
+            fun inner(app: AppIcons.App, key: String) =
+                Item(app.label, { null }, AppIcons.image(app, 96), app.bottom, { false }) { UiHooks.openSection?.invoke(key) ?: openSettings() }
+            list += inner(AppIcons.App.AGENDA, "agenda")
+            list += inner(AppIcons.App.NOTAS, "notas")
+            list += inner(AppIcons.App.USO, "uso")
+            list += inner(AppIcons.App.PROTECCION, "proteccion")
+            val seen = mutableSetOf("vida saludable", "crece tv", "asistente ia", "agenda", "notas", "uso del tiempo", "protección")
             fun color(n: String) = Theme.TILE_COLORS[Math.floorMod(n.hashCode(), Theme.TILE_COLORS.size)]
             for (s in shortcuts) {
                 if (s.isYoutube || !seen.add(s.name.lowercase())) continue // YouTube se reemplaza por Crece TV
@@ -407,7 +414,10 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
             if (locked) g2.composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.45f)
             val icon = item.icon()
             when {
-                item.image != null -> g2.drawImage(item.image, x, y, s, s, null)
+                item.image != null -> {
+                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+                    g2.drawImage(item.image, x, y, s, s, null)
+                }
                 icon != null && icon.iconWidth > 0 -> {
                     // El ícono real del programa, escalado al tamaño del escritorio.
                     val img = java.awt.image.BufferedImage(icon.iconWidth, icon.iconHeight, java.awt.image.BufferedImage.TYPE_INT_ARGB)
@@ -511,7 +521,7 @@ object AllPrograms {
     private var frame: JFrame? = null
     fun open() = SwingUtilities.invokeLater {
         val f = frame ?: JFrame("Todos los programas").also { fr ->
-            fr.iconImage = Tray.icon
+            fr.iconImages = Tray.images
             fr.defaultCloseOperation = JFrame.HIDE_ON_CLOSE
             fr.contentPane = HomePanel().apply { background = Theme.BG; isOpaque = true }
             fr.setSize(1180, 780)

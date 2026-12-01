@@ -62,7 +62,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Probar y compilar
         shell: bash
-        run: ./gradlew --no-daemon :core:test :desktop:test :desktop:installDist
+        run: ./gradlew --no-daemon :core:test :desktop:test :desktop:installDist :desktop:iconos
       - name: Empaquetar con Java incluido
         shell: bash
         run: |
@@ -70,6 +70,7 @@ jobs:
             --input desktop/build/install/desktop/lib --main-jar desktop.jar \
             --main-class com.vidasaludable.desktop.MainKt \
             --app-version "$VS_VERSION" --vendor "Vida Saludable" \
+            --icon desktop/build/iconos/vida.ico \
             --java-options "-Dfile.encoding=UTF-8" \
             --add-launcher VidaSaludable-Claude=desktop/claude-launcher.properties \
             --dest desktop/build/jpackage

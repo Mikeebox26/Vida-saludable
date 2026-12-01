@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Escudo blanco con una hoja verde: protección + vida saludable. Dentro de la zona segura de 66dp. -->
+<!-- Brote con sol: el ícono de Vida Saludable (el mismo que dibuja AppIcons.kt en Windows). Dentro de la zona segura. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M54,25 L77,33 L77,52 C77,67 67,79 54,84 C41,79 31,67 31,52 L31,33 Z" />
-    <path android:fillColor="#2E7D32"
-        android:pathData="M44,66 C44,50 54,41 66,40 C66,55 58,66 44,66 Z" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M45.2,66.8 L44,65.6 C49,59 54,54 60,47.5 L61,48.5 C55.5,55 50.5,60.5 45.2,66.8 Z" />
+    <path android:fillColor="#FFD85A" android:pathData="M58.96,40.05 A7.13,7.13 0 1,1 73.22,40.05 A7.13,7.13 0 1,1 58.96,40.05 Z" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4.03" android:strokeLineCap="round" android:pathData="M54.00,71.98 C54.00,65.16 52.76,58.96 54.00,52.14" />
+    <path android:fillColor="#FFFFFF" android:pathData="M53.38,60.20 Q35.73,64.62 33.54,46.56 Q46.16,49.45 53.38,60.20 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M54.00,54.00 Q70.18,58.12 72.60,41.60 Q60.89,44.19 54.00,54.00 Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M42.84,70.12 L65.16,70.12 A2.48,2.48 0 0,1 65.16,75.08 L42.84,75.08 A2.48,2.48 0 0,1 42.84,70.12 Z" />
+    <path android:strokeColor="#0B5E4E" android:strokeWidth="1.36" android:strokeLineCap="round" android:pathData="M50.90,58.34 Q44.08,53.38 37.88,49.04" />
+    <path android:strokeColor="#0B5E4E" android:strokeWidth="1.36" android:strokeLineCap="round" android:pathData="M56.48,52.14 Q62.68,47.18 68.88,44.08" />
 </vector>

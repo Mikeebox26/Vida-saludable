@@ -29,6 +29,16 @@ application {
 tasks.jar { archiveVersion.set("") }
 
 dependencies { testImplementation(kotlin("test")) }
+
+// Íconos .ico/.png de Vida Saludable y sus apps (los dibuja AppIcons): para el .exe y el instalador.
+val iconos by tasks.registering(JavaExec::class) {
+    classpath = sourceSets.main.get().runtimeClasspath
+    mainClass.set("com.vidasaludable.desktop.AppIcons")
+    jvmArgs("-Djava.awt.headless=true", "-Dfile.encoding=UTF-8")
+    val out = layout.buildDirectory.dir("iconos")
+    args(out.get().asFile.absolutePath)
+    outputs.dir(out)
+}
 tasks.test { useJUnitPlatform() }
 
 // ID de cliente de Google para "Iniciar sesión con Google" (secretos de GitHub; si faltan, se puede pegar en la app).
