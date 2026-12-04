@@ -86,6 +86,12 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Colores del tema también en el escritorio propio (por defecto los colores del tema; menú: imagen propia o fondo de
   Windows), el menú lateral y las alarmas.
 
+## Voz: leía "dilo con acento colombiano" (2026-12-04, reportado por Mateo)
+- Causa: `Gemini.ttsBody` ponía la instrucción "Dilo con acento colombiano, cálido y claro:" delante de cada trozo de
+  la respuesta, y la voz de Gemini la decía en voz alta entre trozos (y cortaba partes del mensaje).
+- Arreglo: a la voz se le manda solo el texto que hay que decir. El español de América lo da `languageCode: es-US`.
+  No volver a meter instrucciones de estilo en el texto del TTS.
+
 ## Notas como app propia (2026-12-01, pedido de Mateo)
 - Notas ya no es una sección de la ventana principal: es una app de Vida Saludable como Crece TV (NotesWindow.kt): su
   ventana "Notas", ícono amarillo de libreta en el escritorio propio y en el menú del escritorio ("Abrir Notas").
@@ -116,7 +122,7 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - **Voces**: además de Kore, Aoede (mujer suave), Puck (hombre alegre) y Charon (hombre grave). Selector "Voz" en la
   esfera (dice una frase de prueba) y herramienta `cambiar_voz`. Se guarda en `ia_voz`. Solo con Gemini; con Claude se usa la voz de Windows.
 - **Acento latino** (pedido: sonaba norteamericana): Gemini TTS recibe `languageCode: es-US` (si el modelo no lo acepta se
-  repite sin él) y la instrucción de leer en español latinoamericano con acento colombiano y buena pronunciación. La voz de
+  repite sin él) (la instrucción de acento se quitó el 2026-12-04: la voz la leía). La voz de
   Windows (respaldo) elige primero una voz es-MX/es-US/es-CO…; si Windows no tiene ninguna voz en español, lee con una voz
   en inglés: instalar "Español (México)" en Configuración > Hora e idioma > Voz.
 
