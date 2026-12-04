@@ -54,7 +54,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
     var desktop: DesktopWindow? = null
 
     init {
-        iconImage = Tray.icon
+        iconImages = Tray.images
         defaultCloseOperation = WindowConstants.HIDE_ON_CLOSE // cerrar la ventana no apaga la protección
         minimumSize = Dimension(1060, 720)
         contentPane.background = Theme.BG
@@ -65,7 +65,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             border = BorderFactory.createEmptyBorder(22, 12, 22, 12)
             preferredSize = Dimension(230, 0)
         }
-        side.add(JLabel("Vida Saludable", Ico(Ico.Kind.LEAF, 24, Theme.MINT), JLabel.LEFT).apply { iconTextGap = 10
+        side.add(JLabel("Vida Saludable", AppIcons.icon(AppIcons.App.VIDA, 30), JLabel.LEFT).apply { iconTextGap = 10
             font = Theme.font(20f, bold = true); foreground = Color.WHITE; alignmentX = 0f
             border = BorderFactory.createEmptyBorder(0, 10, 6, 0)
         })
@@ -77,7 +77,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             border = BorderFactory.createEmptyBorder(0, 12, 20, 0)
             addMouseListener(object : java.awt.event.MouseAdapter() { override fun mouseClicked(e: java.awt.event.MouseEvent) { select("cuenta") } })
         })
-        fun section(key: String, icon: Ico.Kind, title: String, panel: JComponent) {
+        fun section(key: String, icon: AppIcons.App, title: String, panel: JComponent) {
             content.add(panel, key)
             val item = NavItem(icon, title) { select(key) }
             item.key = key
@@ -85,11 +85,11 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             side.add(item)
             side.add(Theme.gap(4))
         }
-        section("inicio", Ico.Kind.MONITOR, "Escritorio", deskTab())
-        section("proteccion", Ico.Kind.SHIELD, "Protección", protectionTab())
-        section("uso", Ico.Kind.TIMER, "Uso del tiempo", usageTab())
-        section("agenda", Ico.Kind.CALENDAR, "Agenda", agendaTab())
-        section("cuenta", Ico.Kind.GEAR, "Configuración", accountTab())
+        section("inicio", AppIcons.App.ESCRITORIO, "Escritorio", deskTab())
+        section("proteccion", AppIcons.App.PROTECCION, "Protección", protectionTab())
+        section("uso", AppIcons.App.USO, "Uso del tiempo", usageTab())
+        section("agenda", AppIcons.App.AGENDA, "Agenda", agendaTab())
+        section("cuenta", AppIcons.App.CONFIG, "Configuración", accountTab())
         side.add(javax.swing.Box.createVerticalGlue())
         side.add(JLabel("Protección siempre encendida").apply {
             font = Theme.font(12f); foreground = Theme.MINT; alignmentX = 0f
@@ -126,7 +126,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
     }
 
     /** Opción del menú lateral. */
-    private class NavItem(icon: Ico.Kind, title: String, onClick: () -> Unit) : JPanel(BorderLayout()) {
+    private class NavItem(icon: AppIcons.App, title: String, onClick: () -> Unit) : JPanel(BorderLayout()) {
         var key = ""
         var selected = false
         private var hover = false
@@ -137,7 +137,7 @@ class MainWindow(private val localDns: Boolean) : JFrame("Vida Saludable") {
             preferredSize = Dimension(200, 44)
             border = BorderFactory.createEmptyBorder(0, 12, 0, 8)
             cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-            add(JLabel(title, Ico(icon, 19, Color.WHITE), JLabel.LEFT).apply { iconTextGap = 12; font = Theme.font(15f, bold = true); foreground = Color.WHITE }, BorderLayout.CENTER)
+            add(JLabel(title, AppIcons.icon(icon, 26), JLabel.LEFT).apply { iconTextGap = 12; font = Theme.font(15f, bold = true); foreground = Color.WHITE }, BorderLayout.CENTER)
             addMouseListener(object : MouseAdapter() {
                 override fun mouseEntered(e: MouseEvent) { hover = true; repaint() }
                 override fun mouseExited(e: MouseEvent) { hover = false; repaint() }

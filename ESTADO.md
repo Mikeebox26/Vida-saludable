@@ -6,6 +6,18 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 **Celular:** Oppo (ColorOS), Brave y Chrome. Sin computador vinculado al proyecto, pero Mateo ya usa ADB.
 **Última versión (2026-11-24):** v0.2.80 — https://github.com/Mikeebox26/Vida-saludable/releases
 
+## Íconos propios de Vida Saludable y sus apps (2026-12-01, pedido de Mateo)
+- **AppIcons.kt** (desktop) dibuja con código un ícono por app interna: Vida Saludable (brote con sol), Crece TV, Notas, Agenda,
+  Uso del tiempo, Protección, Configuración, Escritorio y Asistente IA. Cuadro redondeado con degradado y símbolo blanco;
+  colores fijos (no cambian con el tema). `AppIcons.image(App.X, tamaño)` sirve para cualquier app nueva (ej. Notas como app propia).
+- Se usan en: escritorio (Vida Saludable, Crece TV, Notas, Asistente IA y ahora Agenda, Uso del tiempo y Protección, que abren su
+  sección), menú lateral de ajustes, ventanas (barra de tareas/Alt+Tab) y bandeja junto al reloj.
+- **Esfera de la IA más llamativa**: esfera tipo aurora (fucsia, violeta, azul, menta, naranja) que gira; destello blanco en reposo,
+  destello girando al pensar, barras al hablar y micrófono al escuchar (AppIcons.orb/sparkle, usados por AiOrb).
+- **.exe e instalador**: `gradlew :desktop:iconos` genera build/iconos/*.ico y *.png (+ muestra.png). CI pasa `--icon vida.ico` a
+  jpackage; Inno Setup usa SetupIconFile y copia los .ico a {app}\iconos (el acceso "Crece TV" del menú Inicio usa crece-tv.ico).
+- **APK**: ícono adaptativo nuevo con el mismo brote con sol (ic_launcher_foreground/background).
+
 ## Versión de computador (Windows, 2026-11-29)
 - Módulos: `core` (Kotlin puro compartido: Blocklist, Dns, DnsFilter, ExplicitText, HealthyVideos, Shared con frases, PIN, tiempos de agenda), `app` (Android, usa core) y `desktop` (Windows, Swing + JNA, usa core). Cambiar algo en core cambia las dos apps.
 - CI: job `windows` (windows-latest) compila con `SOLO_COMPUTADOR=1`, empaqueta con jpackage (Java incluido) y crea instalador con Inno Setup (`desktop/instalador.iss`). La Release lleva APK + `VidaSaludable-Windows-<versión>.exe` + zip portátil.

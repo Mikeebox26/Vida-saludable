@@ -19,6 +19,8 @@ OutputBaseFilename=VidaSaludable-Windows-{#Version}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=build\iconos\vida.ico
+UninstallDisplayIcon={app}\VidaSaludable.exe
 UninstallDisplayName=Vida Saludable
 
 [Languages]
@@ -26,11 +28,12 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Files]
 Source: "build\jpackage\VidaSaludable\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+Source: "build\iconos\*.ico"; DestDir: "{app}\iconos"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Vida Saludable"; Filename: "{app}\VidaSaludable.exe"
 Name: "{autodesktop}\Vida Saludable"; Filename: "{app}\VidaSaludable.exe"
-Name: "{autoprograms}\Crece TV"; Filename: "{app}\VidaSaludable.exe"; Parameters: "--crece"
+Name: "{autoprograms}\Crece TV"; Filename: "{app}\VidaSaludable.exe"; Parameters: "--crece"; IconFilename: "{app}\iconos\crece-tv.ico"
 
 [Run]
 Filename: "{app}\VidaSaludable.exe"; Parameters: "--fondo"; Description: "Encender la protección y el escritorio Vida Saludable"; Flags: nowait postinstall
