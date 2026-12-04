@@ -324,15 +324,15 @@ object Gemini {
     private val noLanguage = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
-     * Pedido de voz: español latinoamericano (es-US, el español de América que acepta Gemini TTS) y una instrucción
-     * de acento colombiano neutro y pronunciación clara; sin esto algunas voces sonaban con acento norteamericano.
+     * Pedido de voz: SOLO el texto que hay que decir, en español de América (languageCode es-US).
+     * No se agrega ninguna instrucción de estilo ("dilo con acento…"): las voces de Gemini la leían en voz alta
+     * entre trozos de la respuesta. El acento lo dan el código de idioma y la voz elegida.
      */
     private fun ttsBody(text: String, voice: String, withLanguage: Boolean): Map<String, Any?> {
         val speech = mutableMapOf<String, Any?>("voiceConfig" to mapOf("prebuiltVoiceConfig" to mapOf("voiceName" to voice)))
         if (withLanguage) speech["languageCode"] = "es-US"
-        // Instrucción corta con dos puntos (el formato que documenta Google): una larga la leía en voz alta.
         return mapOf(
-            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to "Dilo con acento colombiano, cálido y claro: $text")))),
+            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to text)))),
             "generationConfig" to mapOf("responseModalities" to listOf("AUDIO"), "speechConfig" to speech),
         )
     }
@@ -371,7 +371,7 @@ object Gemini {
         for (m in ttsModels().take(3)) {
             try {
                 val resp = try { post(m, ttsBody(text, voice, m !in noLanguage), readTimeoutMs = 25000) } catch (e: ApiError) {
-                    // Si el modelo no acepta el código de idioma, se repite sin él (el acento lo pide la instrucción).
+                    // Si el modelo no acepta el código de idioma, se repite sin él.
                     if (e.code == 400 && m !in noLanguage && (e.message.orEmpty().contains("language", true))) {
                         noLanguage += m; post(m, ttsBody(text, voice, false), readTimeoutMs = 25000)
                     } else throw e

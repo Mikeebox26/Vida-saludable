@@ -10,7 +10,7 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - **AppIcons.kt** (desktop) dibuja con código un ícono por app interna: Vida Saludable (brote con sol), Crece TV, Notas, Agenda,
   Uso del tiempo, Protección, Configuración, Escritorio y Asistente IA. Cuadro redondeado con degradado y símbolo blanco;
   colores fijos (no cambian con el tema). `AppIcons.image(App.X, tamaño)` sirve para cualquier app nueva (ej. Notas como app propia).
-- Se usan en: escritorio (Vida Saludable, Crece TV, Asistente IA y ahora Agenda, Notas, Uso del tiempo y Protección, que abren su
+- Se usan en: escritorio (Vida Saludable, Crece TV, Notas, Asistente IA y ahora Agenda, Uso del tiempo y Protección, que abren su
   sección), menú lateral de ajustes, ventanas (barra de tareas/Alt+Tab) y bandeja junto al reloj.
 - **Esfera de la IA más llamativa**: esfera tipo aurora (fucsia, violeta, azul, menta, naranja) que gira; destello blanco en reposo,
   destello girando al pensar, barras al hablar y micrófono al escuchar (AppIcons.orb/sparkle, usados por AiOrb).
@@ -30,6 +30,7 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Calendario a la derecha (CalendarWidget): días con asuntos marcados; al pasar el cursor sale una ventanita con asuntos y hora. Las alarmas siguen igual (AlarmWindow).
 - Sitios bloqueados también como política URLBlocklist en Chrome/Brave/Edge y WebsiteFilter en Firefox (se importan con un .reg). Incógnito inhabilitado (gris).
 - Google (Google.kt): inicio de sesión OAuth de escritorio (PKCE, 127.0.0.1) con openid/email, drive.appdata y youtube.readonly. Ajustes en la carpeta privada appDataFolder, se guardan cada hora. Necesita un ID de cliente del dueño: secretos GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET en GitHub o pegarlo en Cuenta y PIN.
+- Abrir enlaces (Win.openUrl, v0.2.116+): se escribe un acceso directo `abrir.url` en C:\ProgramData\VidaSaludable y se abre con explorer.exe. Antes se pasaba la URL directa a explorer.exe y con la URL larga de Google se abría el Explorador de archivos en vez del navegador.
 - Google Cloud (2026-11-30): proyecto `vida-saludable-516403` en la cuenta de Mateo, APIs Calendar/Drive/YouTube activadas, pantalla de permisos "Vida Saludable" (usuarios externos, estado **Prueba**, Mateo como usuario de prueba) y cliente OAuth "App de escritorio" (Vida Saludable Windows). El ID y el secreto van en los secretos de GitHub, nunca en el código. En Prueba Google vence el permiso cada 7 días: la app cierra la sesión sola y vuelve a pedir "Iniciar con Google". Para clientes: publicar la app (requiere página de privacidad) y luego verificación de Google por calendar.readonly. El celular no usa esto: la agenda lee el calendario de la cuenta del teléfono.
 - YouTube sano (YouTube.kt, YouTubePanel): búsqueda con la API oficial (safeSearch estricto, 4-20 min o más de 20, filtro ExplicitText), temas y canales favoritos guardados en la cuenta; los videos se abren en Edge modo app (embed). Abrir youtube.com en el navegador cierra la pestaña y abre YouTube sano.
 - Actualización sola (Updater.kt): cada 6 h revisa la última Release, baja VidaSaludable-Windows-*.exe y lo instala en silencio. Mateo eligió hacer público el repositorio (token opcional si vuelve a ser privado).
@@ -97,6 +98,21 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - Colores del tema también en el escritorio propio (por defecto los colores del tema; menú: imagen propia o fondo de
   Windows), el menú lateral y las alarmas.
 
+## Voz: leía "dilo con acento colombiano" (2026-12-04, reportado por Mateo)
+- Causa: `Gemini.ttsBody` ponía la instrucción "Dilo con acento colombiano, cálido y claro:" delante de cada trozo de
+  la respuesta, y la voz de Gemini la decía en voz alta entre trozos (y cortaba partes del mensaje).
+- Arreglo: a la voz se le manda solo el texto que hay que decir. El español de América lo da `languageCode: es-US`.
+  No volver a meter instrucciones de estilo en el texto del TTS.
+
+## Notas como app propia (2026-12-01, pedido de Mateo)
+- Notas ya no es una sección de la ventana principal: es una app de Vida Saludable como Crece TV (NotesWindow.kt): su
+  ventana "Notas", ícono amarillo de libreta en el escritorio propio y en el menú del escritorio ("Abrir Notas").
+  Dentro: NotesPanel (día a día, agenda del día, notas con hora y check, "Organizar mi día con IA"). Las notas siguen
+  siendo de cada perfil.
+- Idea de fondo de Mateo: Vida Saludable es un entorno donde la IA puede usar todas las apps internas. El asistente:
+  `abrir` (notas/crece/...), `abrir_notas` (en una fecha), `crear_nota` con `mostrar=si` abre la app en ese día; la
+  ventana se refresca sola cuando la IA cambia notas.
+
 ## Voz: frase repetida y ruido de radio (2026-12-01, reportado en v0.2.122)
 - Causa probable: la instrucción larga de acento se mandaba antes de cada frase y la voz nueva de Gemini la leía en voz
   alta (frase repetida); y el audio se tocaba siempre como PCM a 24 kHz sin mirar su tipo (si llega otro formato o
@@ -118,7 +134,7 @@ Guía para Claude Code: [CLAUDE.md](CLAUDE.md).
 - **Voces**: además de Kore, Aoede (mujer suave), Puck (hombre alegre) y Charon (hombre grave). Selector "Voz" en la
   esfera (dice una frase de prueba) y herramienta `cambiar_voz`. Se guarda en `ia_voz`. Solo con Gemini; con Claude se usa la voz de Windows.
 - **Acento latino** (pedido: sonaba norteamericana): Gemini TTS recibe `languageCode: es-US` (si el modelo no lo acepta se
-  repite sin él) y la instrucción de leer en español latinoamericano con acento colombiano y buena pronunciación. La voz de
+  repite sin él) (la instrucción de acento se quitó el 2026-12-04: la voz la leía). La voz de
   Windows (respaldo) elige primero una voz es-MX/es-US/es-CO…; si Windows no tiene ninguna voz en español, lee con una voz
   en inglés: instalar "Español (México)" en Configuración > Hora e idioma > Voz.
 
@@ -237,3 +253,4 @@ Antes de cada tarea nueva, analizar el código de la versión actual (main y úl
 - Se dibujan en la app, debajo del video (panel de Crece TV) y debajo de la ventana emergente: letras blancas gruesas (Segoe UI Black) con contorno negro y sombra, sin recuadro, hasta dos líneas.
 - La palabra que se está diciendo va en color (amarillo, verde, azul o naranja según la frase). Usa los tiempos por palabra de los subtítulos automáticos; si no hay, reparte la frase parejo.
 - El texto sigue saliendo de los subtítulos del video (de ahí sale lo que se dice); si un video no tiene, no se muestra nada.
+- Un solo botón de reproducir: se quitó el segundo botón (y el título) de la capa de pausa; cuando el video no está sonando, el video de YouTube se oculta (así no se ve su botón ni su título) y quedan fijos nuestros botones anterior/reproducir/siguiente.

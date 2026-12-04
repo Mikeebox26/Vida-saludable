@@ -97,6 +97,7 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
         val menu = JPopupMenu().apply {
             add(JMenuItem("Abrir Vida Saludable (ajustes)").apply { addActionListener { openSettings() } })
             add(JMenuItem("Abrir Crece TV").apply { addActionListener { CreceWindow.open() } })
+            add(JMenuItem("Abrir Notas").apply { addActionListener { NotesWindow.open() } })
             add(JMenuItem("Actualizar íconos").apply { addActionListener { reload() } })
             add(JMenuItem("Buscar actualizaciones de Vida Saludable").apply { addActionListener { Updater.checkFromButton(this@DesktopWindow) } })
             addSeparator()
@@ -319,16 +320,16 @@ class DesktopWindow(private val openSettings: () -> Unit) : JFrame("Escritorio V
                 Item("Crece TV", { null }, AppIcons.image(AppIcons.App.CRECE_TV, 96), Theme.PURPLE, { Config.researchMode && Config.protectionOn }) {
                     CreceWindow.open()
                 },
+                Item("Notas", { null }, AppIcons.image(AppIcons.App.NOTAS, 96), Theme.AMBER, { false }) { NotesWindow.open() },
                 Item("Asistente IA", { null }, AppIcons.image(AppIcons.App.ASISTENTE, 96), Theme.PURPLE, { false }) { AiOrb.openFromDesktop() },
             )
-            // Las apps internas de Vida Saludable, cada una con su ícono.
+            // Las demás apps internas de Vida Saludable, cada una con su ícono (abren su sección).
             fun inner(app: AppIcons.App, key: String) =
                 Item(app.label, { null }, AppIcons.image(app, 96), app.bottom, { false }) { UiHooks.openSection?.invoke(key) ?: openSettings() }
             list += inner(AppIcons.App.AGENDA, "agenda")
-            list += inner(AppIcons.App.NOTAS, "notas")
             list += inner(AppIcons.App.USO, "uso")
             list += inner(AppIcons.App.PROTECCION, "proteccion")
-            val seen = mutableSetOf("vida saludable", "crece tv", "asistente ia", "agenda", "notas", "uso del tiempo", "protección")
+            val seen = mutableSetOf("vida saludable", "crece tv", "notas", "asistente ia", "agenda", "uso del tiempo", "protección")
             fun color(n: String) = Theme.TILE_COLORS[Math.floorMod(n.hashCode(), Theme.TILE_COLORS.size)]
             for (s in shortcuts) {
                 if (s.isYoutube || !seen.add(s.name.lowercase())) continue // YouTube se reemplaza por Crece TV

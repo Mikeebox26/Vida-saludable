@@ -376,7 +376,11 @@ object Player {
   #wrap iframe,#p{width:100%;height:100%;border:0;display:block}
   /* Capa encima del video: recibe los clics (YouTube no muestra sus menús ni sugerencias). */
   #cover{position:absolute;inset:0;cursor:default}
-  #paused{position:absolute;inset:0;background:rgba(0,0,0,.82);display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px}
+  #paused{position:absolute;inset:0;background:rgba(0,0,0,.82);display:none;align-items:center;justify-content:flex-end;flex-direction:column;padding-bottom:40px;box-sizing:border-box}
+  /* Sin reproducir: no se ve nada de YouTube (ni su botón ni su título), solo nuestros botones. */
+  body.stopped #wrap{opacity:0}
+  body.stopped #ui{opacity:1}
+  body.stopped #ui .b{pointer-events:auto}
   #paused .t{max-width:80%;text-align:center;font-size:15px;opacity:.85}
   #ui{position:absolute;inset:0;opacity:0;transition:opacity .25s;pointer-events:none}
   #ui.on{opacity:1}
@@ -404,10 +408,10 @@ object Player {
   body.mini .b.big{width:54px;height:54px} body.mini .b.big svg{width:30px;height:30px}
   body.mini #mid{gap:18px}
 </style></head>
-<body>
+<body class="stopped">
 <div id="wrap"><div id="p"></div></div>
 <div id="cover"></div>
-<div id="paused"><button class="b big" id="play2" style="position:static;pointer-events:auto" title="Reproducir"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button><div class="t" id="pt"></div></div>
+<div id="paused"><div class="t" id="pt"></div></div>
 <div id="ui">
   <div class="shade top"></div><div class="shade bottom"></div>
   <button class="b" id="back" title="Volver"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></button>
@@ -416,7 +420,7 @@ object Player {
   <button class="b" id="pop" title="Ventana emergente"><svg viewBox="0 0 24 24"><path d="M19 7h-8v6h8zm2-4H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H3V5h18z"/></svg></button>
   <div id="mid">
     <button class="b" id="prev" title="Anterior"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
-    <button class="b big" id="pp" title="Pausa"><svg viewBox="0 0 24 24"><path id="ppi" d="M6 19h4V5H6zm8-14v14h4V5z"/></svg></button>
+    <button class="b big" id="pp" title="Reproducir"><svg viewBox="0 0 24 24"><path id="ppi" d="M8 5v14l11-7z"/></svg></button>
     <button class="b" id="next" title="Siguiente"><svg viewBox="0 0 24 24"><path d="m6 18 8.5-6L6 6zM16 6v12h2V6z"/></svg></button>
   </div>
   <div id="bar" class="b" style="border-radius:3px;width:auto;height:5px;background:rgba(255,255,255,.3)"><div id="fill"></div></div>
@@ -455,6 +459,7 @@ object Player {
     setTimeout(function(){ fetch('/siguiente').catch(function(){}); }, 2500);
   }
   function state(s){
+    document.body.classList.toggle('stopped', s !== 1 && s !== 3);
     if (s === 1) note = '';
     var p = (s !== 1 && s !== 3);
     q('ppi').setAttribute('d', p ? PLAY : PAUSE);
@@ -474,7 +479,7 @@ object Player {
       q('back').innerHTML = (!mini && !s.grande) ? '<svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>' : mini ? '<svg viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v-2H5V8h14v10h-4v2h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-7 6-4 4h3v6h2v-6h3z"/></svg>'
                                  : '<svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>';
       q('prev').classList.toggle('off', !s.prev); q('next').classList.toggle('off', !s.next);
-      q('pt').textContent = note || s.title || '';
+      q('pt').textContent = note;
       document.title = 'Crece TV';
       var needRemake = (s.subsInVideo !== subsInVideo) || (s.subs !== lang);
       subsInVideo = s.subsInVideo; lang = s.subs;
@@ -512,7 +517,7 @@ object Player {
   document.addEventListener('mousemove', show);
   document.addEventListener('mouseleave', function(){ q('ui').classList.remove('on'); });
   function toggle(){ try { var s = player.getPlayerState(); if (s === 1 || s === 3) player.pauseVideo(); else { sound(); player.playVideo(); } } catch(x){} }
-  q('pp').onclick = toggle; q('play2').onclick = toggle;
+  q('pp').onclick = toggle;
   q('prev').onclick = function(){ fetch('/anterior'); };
   q('next').onclick = function(){ fetch('/siguiente'); };
   q('back').onclick = function(){ fetch('/volver'); };

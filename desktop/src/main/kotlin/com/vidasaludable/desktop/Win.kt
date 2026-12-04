@@ -94,8 +94,15 @@ object Win {
     /** Abre una página en el navegador del usuario (sin permisos de administrador). */
     fun openUrl(url: String) {
         try {
-            if (isWindows) ProcessBuilder("explorer.exe", url).start()
-            else java.awt.Desktop.getDesktop().browse(java.net.URI(url))
+            if (!isWindows) { java.awt.Desktop.getDesktop().browse(java.net.URI(url)); return }
+            // explorer.exe con una URL larga (la de Google lleva muchos parámetros y "&") abre el Explorador de
+            // archivos en vez del navegador. Se guarda la dirección en un acceso directo .url y explorer.exe lo
+            // abre: así sale el navegador predeterminado y sin permisos de administrador.
+            // Va en C:\ProgramData\VidaSaludable (no en la carpeta temporal del administrador) para que la sesión
+            // normal del usuario lo pueda leer.
+            val link = File(Config.dir, "abrir.url")
+            link.writeText("[InternetShortcut]\r\nURL=$url\r\n")
+            ProcessBuilder("explorer.exe", link.absolutePath).start()
         } catch (e: Exception) {
             Log.w("No se pudo abrir $url: ${e.message}")
         }

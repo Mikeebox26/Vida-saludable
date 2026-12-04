@@ -22,8 +22,11 @@ object Assistant {
             "de esos días. Sin datos: hoy y los próximos 7 días. Úsala cuando pregunten por su agenda, su día, su semana o una fecha.",
             mapOf("desde" to "Fecha de inicio: hoy, mañana, el viernes o AAAA-MM-DD (vacío = hoy)", "dias" to "Cuántos días leer, de 1 a 60 (vacío = 7)")),
         Tool("crear_nota", "Guarda una nota en un día (y a una hora si la dicen): ideas, tareas, recordatorios, compras.",
-            mapOf("texto" to "La nota, clara y corta", "fecha" to "hoy, mañana, el lunes o AAAA-MM-DD (vacío = hoy)", "hora" to "Hora opcional, p. ej. 15:30"),
+            mapOf("texto" to "La nota, clara y corta", "fecha" to "hoy, mañana, el lunes o AAAA-MM-DD (vacío = hoy)", "hora" to "Hora opcional, p. ej. 15:30",
+                "mostrar" to "si para abrir la app Notas en ese día (vacío = no)"),
             listOf("texto")),
+        Tool("abrir_notas", "Abre la app Notas de Vida Saludable en un día, para que la persona vea y edite sus notas.",
+            mapOf("fecha" to "hoy, mañana, el viernes o AAAA-MM-DD (vacío = hoy)")),
         Tool("leer_notas", "Lee las notas de un día o de varios días, o busca una palabra en todas las notas.",
             mapOf("fecha" to "hoy, mañana, AAAA-MM-DD o 'todas' (vacío = hoy)", "dias" to "Cuántos días desde la fecha (vacío = 1)", "buscar" to "Palabra a buscar (opcional)")),
         Tool("marcar_nota", "Marca una nota como hecha (o pendiente otra vez) por su número (#).",
@@ -33,7 +36,7 @@ object Assistant {
             "Puck (hombre, alegre) o Charon (hombre, grave).", mapOf("voz" to "Kore | Aoede | Puck | Charon"), listOf("voz")),
         Tool("crece_buscar", "Abre Crece TV (videos para aprender, sin Shorts ni contenido sexual) y busca un tema.",
             mapOf("tema" to "Qué buscar"), listOf("tema")),
-        Tool("abrir", "Abre una parte de Vida Saludable: 'crece' (Crece TV, videos para aprender), 'escritorio', 'programas' " +
+        Tool("abrir", "Abre una app o parte de Vida Saludable: 'crece' (app Crece TV, videos para aprender), 'notas' (app Notas), 'escritorio', 'programas' " +
             "(todos los programas), 'proteccion' (filtros), 'uso' (uso del tiempo), 'agenda', 'notas', 'configuracion' o 'ajustes'.",
             mapOf("que" to "crece | escritorio | programas | proteccion | uso | agenda | notas | configuracion | ajustes"), listOf("que")),
         Tool("buscar_en_navegador", "Abre el navegador (Brave, Chrome o Edge) con una búsqueda de Google con SafeSearch, para que la persona vea " +
@@ -77,8 +80,16 @@ object Assistant {
                 when {
                     text.isEmpty() -> "Falta el texto de la nota."
                     date == null -> "No entendí la fecha “${args["fecha"]}”. Usa AAAA-MM-DD."
-                    else -> { val n = Notes.add(text, date, args["hora"].orEmpty()); "Nota #${n.id} guardada para ${Notes.dayName(date)}." }
+                    else -> {
+                        val n = Notes.add(text, date, args["hora"].orEmpty())
+                        if (args["mostrar"].orEmpty().lowercase().startsWith("s")) NotesWindow.open(date)
+                        "Nota #${n.id} guardada en la app Notas para ${Notes.dayName(date)}."
+                    }
                 }
+            }
+            "abrir_notas" -> {
+                val d = Notes.parseDate(args["fecha"].orEmpty()) ?: return "No entendí la fecha “${args["fecha"]}”."
+                NotesWindow.open(d); "Abrí la app Notas en ${Notes.dayName(d)}."
             }
             "leer_notas" -> {
                 val f = args["fecha"].orEmpty().trim()
@@ -196,7 +207,7 @@ object Assistant {
             q.contains("programa") || q.contains("apps") || q.contains("aplicacion") -> { AllPrograms.open(); "Abrí Todos los programas." }
             q.contains("protec") || q.contains("filtro") || q.contains("palabra") || q.contains("sitio") -> section("proteccion", "Protección")
             q.contains("uso") || q.contains("tiempo") || q.contains("limite") -> section("uso", "Uso del tiempo")
-            q.contains("nota") -> section("notas", "Notas")
+            q.contains("nota") -> { NotesWindow.open(); "Abrí la app Notas." }
             q.contains("agenda") || q.contains("calendario") -> section("agenda", "la Agenda")
             q.contains("config") || q.contains("cuenta") || q.contains("tema") || q.contains("color") -> section("cuenta", "Configuración")
             q.contains("ajuste") || q.contains("vida saludable") || q.isEmpty() -> { UiHooks.openSettings?.invoke(); "Abrí Vida Saludable." }
