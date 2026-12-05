@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Taza de café simple, blanca, centrada en la zona segura del ícono -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- cuerpo de la taza -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M34,44 L66,44 L66,62 C66,69 60,74 53,74 L47,74 C40,74 34,69 34,62 Z" />
+    <!-- asa -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:fillColor="#00000000"
+        android:pathData="M66,49 C74,49 76,60 66,62" />
+    <!-- vapor -->
+    <path android:strokeColor="#C8E6C9" android:strokeWidth="3" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M44,38 C41,34 47,32 44,28 M52,38 C49,34 55,32 52,28 M60,38 C57,34 63,32 60,28" />
+    <!-- plato -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M30,78 L72,78 C72,80 70,81 68,81 L34,81 C32,81 30,80 30,78 Z" />
+</vector>

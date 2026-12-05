@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+  :root { --verde:#1b5e20; --verde2:#2e7d32; --fondo:#f5f3ef; --borde:#ddd6cc; --texto:#222; --suave:#6b6b6b; --rojo:#c62828; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--fondo); color:var(--texto); padding-bottom:80px; }
+  header { background:var(--verde); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:5; }
+  header h1 { margin:0; font-size:18px; }
+  header .user { font-size:13px; opacity:.9; margin-top:2px; }
+  main { padding:16px; max-width:560px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--borde); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:13px; color:var(--suave); margin:14px 0 6px; }
+  input, select, textarea { width:100%; font-size:16px; padding:12px; border:1px solid var(--borde); border-radius:10px; background:#fff; color:var(--texto); }
+  textarea { min-height:70px; resize:vertical; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { border:1px solid var(--borde); background:#fff; border-radius:999px; padding:9px 14px; font-size:15px; color:var(--texto); }
+  .chip.on { background:var(--verde2); color:#fff; border-color:var(--verde2); }
+  button.main { width:100%; background:var(--verde2); color:#fff; border:0; border-radius:12px; padding:15px; font-size:17px; font-weight:600; margin-top:18px; }
+  button.main:disabled { opacity:.6; }
+  button.sec { background:#fff; border:1px solid var(--borde); border-radius:10px; padding:10px 12px; font-size:15px; color:var(--texto); }
+  details summary { cursor:pointer; color:var(--verde2); font-weight:600; margin-top:16px; }
+  nav { position:fixed; bottom:0; left:0; right:0; display:flex; background:#fff; border-top:1px solid var(--borde); z-index:6; }
+  nav button { flex:1; border:0; background:none; padding:16px 0; font-size:15px; color:var(--suave); }
+  nav button.on { color:var(--verde2); font-weight:700; }
+  .badge { background:var(--rojo); color:#fff; border-radius:999px; padding:1px 7px; font-size:12px; margin-left:4px; }
+  .fila { display:flex; justify-content:space-between; gap:8px; }
+  .fila h3 { margin:0 0 4px; font-size:16px; }
+  .meta { font-size:13px; color:var(--suave); }
+  .estado { font-size:12px; border-radius:999px; padding:3px 9px; background:#eef3ee; color:var(--verde); white-space:nowrap; align-self:flex-start; }
+  .vencido { border-left:4px solid var(--rojo); }
+  .vencido .meta b { color:var(--rojo); }
+  .acciones { display:flex; gap:8px; margin-top:10px; }
+  .tip { background:#fff8e1; border:1px solid #f3e0a0; border-radius:10px; padding:10px 12px; font-size:14px; margin-top:12px; }
+  .toast { position:fixed; left:16px; right:16px; bottom:90px; background:#222; color:#fff; padding:12px 14px; border-radius:10px; font-size:15px; display:none; z-index:30; }
+  .oculto { display:none !important; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.4); display:none; align-items:flex-end; z-index:20; }
+  .modal.abierto { display:flex; }
+  .modal .hoja { background:#fff; width:100%; max-height:92vh; overflow:auto; border-radius:16px 16px 0 0; padding:16px 16px 28px; }
+  .filtros { display:flex; gap:8px; margin-bottom:12px; overflow-x:auto; padding-bottom:4px; }
+  .filtros .chip { white-space:nowrap; }
+  .vacio { text-align:center; color:var(--suave); padding:30px 10px; }
+  .error { color:var(--rojo); font-size:14px; margin-top:10px; }
+  .sugerido { font-size:13px; color:var(--verde2); margin-top:6px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Gano Tracker</h1>
+  <div class="user" id="userTxt">Inicia sesión</div>
+</header>
+
+<main>
+  <!-- LOGIN (solo la primera vez en este celular) -->
+  <section id="vLogin" class="oculto">
+    <div class="card">
+      <h3 style="margin-top:0">Bienvenido</h3>
+      <p class="meta">Ingresa el usuario y PIN que te dio tu líder. Quedará fijo en este celular y no se podrá cambiar.</p>
+      <label>Usuario</label>
+      <input id="lUser" autocomplete="username">
+      <label>PIN</label>
+      <input id="lPin" type="password" inputmode="numeric" autocomplete="current-password">
+      <button class="main" id="bLogin">Entrar</button>
+      <div class="error" id="lErr"></div>
+    </div>
+  </section>
+
+  <!-- NUEVO PROSPECTO -->
+  <section id="vNuevo" class="oculto">
+    <div class="card">
+      <label>Nombre *</label>
+      <input id="nNombre" autocomplete="off">
+      <label>WhatsApp</label>
+      <input id="nTel" type="tel" inputmode="tel" placeholder="300 000 0000">
+      <label>¿Qué le vas a ofrecer?</label>
+      <div class="chips" data-campo="tipo" id="nTipo"></div>
+      <label>Interés</label>
+      <div class="chips" data-campo="temperatura" id="nTemp"></div>
+      <label>Estado</label>
+      <select id="nEstado"></select>
+      <div id="nSocio" class="oculto">
+        <label>Paquete</label>
+        <div class="chips" data-campo="paquete" id="nPaquete"></div>
+        <label>Pierna del binario</label>
+        <div class="chips" data-campo="pierna" id="nPierna"></div>
+        <div class="sugerido" id="nSug"></div>
+      </div>
+      <label>Próximo seguimiento</label>
+      <input id="nSeg" type="date">
+      <details>
+        <summary>Más datos (opcional)</summary>
+        <label>Ciudad / barrio</label>
+        <input id="nCiudad">
+        <label>¿De dónde lo conoces?</label>
+        <div class="chips" data-campo="origen" id="nOrigen"></div>
+        <label>Producto de interés</label>
+        <div class="chips" data-campo="producto" id="nProducto"></div>
+        <label>Objeción principal</label>
+        <div class="chips" data-campo="objecion" id="nObj"></div>
+        <label>Cajas al mes</label>
+        <input id="nCajas" type="number" inputmode="numeric" min="0">
+        <label>Notas</label>
+        <textarea id="nNotas"></textarea>
+      </details>
+      <button class="main" id="bGuardar">Guardar prospecto</button>
+      <div class="tip oculto" id="nTip"></div>
+    </div>
+  </section>
+
+  <!-- MIS PROSPECTOS -->
+  <section id="vLista" class="oculto">
+    <input id="buscar" placeholder="Buscar por nombre" style="margin-bottom:12px">
+    <div class="filtros" id="filtros"></div>
+    <div id="lista"></div>
+  </section>
+</main>
+
+<nav id="nav" class="oculto">
+  <button id="tNuevo" class="on">+ Nuevo</button>
+  <button id="tLista">Mis prospectos <span id="cuenta" class="badge oculto"></span></button>
+</nav>
+
+<!-- ACTUALIZAR -->
+<div class="modal" id="modal">
+  <div class="hoja">
+    <div class="fila"><h3 id="mNombre" style="margin:0"></h3><button class="sec" id="mCerrar">Cerrar</button></div>
+    <div class="meta" id="mInfo"></div>
+    <label>Estado</label>
+    <select id="mEstado"></select>
+    <div id="mSocio" class="oculto">
+      <label>Paquete</label>
+      <div class="chips" data-campo="paquete" id="mPaquete"></div>
+      <label>Pierna del binario</label>
+      <div class="chips" data-campo="pierna" id="mPierna"></div>
+      <div class="sugerido" id="mSug"></div>
+    </div>
+    <label>Interés</label>
+    <div class="chips" data-campo="temperatura" id="mTemp"></div>
+    <label>Próximo seguimiento</label>
+    <input id="mSeg" type="date">
+    <div id="mCli" class="oculto">
+      <label>Cajas al mes</label>
+      <input id="mCajas" type="number" inputmode="numeric" min="0">
+    </div>
+    <label>Objeción</label>
+    <div class="chips" data-campo="objecion" id="mObj"></div>
+    <label>Nota de esta conversación</label>
+    <textarea id="mNota" placeholder="Qué hablaron hoy"></textarea>
+    <button class="main" id="bActualizar">Guardar cambios</button>
+    <div class="tip" id="mTip"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  var CLAVE = 'ganoTrackerAuth';
+  var auth = null, listas = {}, consejos = {}, datos = { lista: [], izq: 0, der: 0, hoy: '' };
+  var filtro = 'Hoy', actual = null;
+  var DIAS = { 'Caliente': 1, 'Tibio': 3, 'Frío': 7 };
+  var CERRADOS = ['Cliente', 'Socio', 'Rechazó', 'No volvió'];
+
+  function $(id) { return document.getElementById(id); }
+  function mostrar(id, si) { $(id).classList.toggle('oculto', !si); }
+  function toast(t) { var e = $('toast'); e.textContent = t; e.style.display = 'block'; setTimeout(function () { e.style.display = 'none'; }, 2600); }
+  function leerAuth() { try { return JSON.parse(localStorage.getItem(CLAVE)); } catch (e) { return null; } }
+  function guardarAuth(a) { try { localStorage.setItem(CLAVE, JSON.stringify(a)); } catch (e) {} }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function sumarDias(n) { var d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function fechaCorta(s) { if (!s) return 'sin fecha'; var p = s.split('-'); return p[2] + '/' + p[1]; }
+  function llamar(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (ok, mal) {
+      var r = google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) { mal(e && e.message ? e.message : String(e)); });
+      r[fn].apply(r, args);
+    });
+  }
+
+  /* ---- chips ---- */
+  function pintarChips(id, opciones, seleccion) {
+    var cont = $(id);
+    cont.innerHTML = '';
+    opciones.forEach(function (o) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip' + (o === seleccion ? ' on' : ''); b.textContent = o;
+      b.onclick = function () {
+        var ya = b.classList.contains('on');
+        Array.prototype.forEach.call(cont.children, function (x) { x.classList.remove('on'); });
+        if (!ya) b.classList.add('on');
+        if (cont.onchange) cont.onchange();
+      };
+      cont.appendChild(b);
+    });
+  }
+  function valorChip(id) { var on = $(id).querySelector('.chip.on'); return on ? on.textContent : ''; }
+  function llenarSelect(id, opciones, sel) {
+    $(id).innerHTML = opciones.map(function (o) { return '<option' + (o === sel ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('');
+  }
+  function piernaSugerida() { return datos.izq <= datos.der ? 'Izquierda' : 'Derecha'; }
+  function textoSugerencia() {
+    return 'Sugerido: ' + piernaSugerida() + ' (tienes ' + datos.izq + ' socios a la izquierda y ' + datos.der + ' a la derecha).';
+  }
+
+  /* ---- arranque ---- */
+  function iniciar() {
+    auth = leerAuth();
+    if (!auth) { verLogin(); return; }
+    llamar('iniciarSesion', auth).then(entrar).catch(function (e) {
+      if (/incorrecto|inactivo|iniciar/.test(e)) { try { localStorage.removeItem(CLAVE); } catch (x) {} verLogin(e); }
+      else { $('userTxt').textContent = 'Sin conexión: ' + e; }
+    });
+  }
+  function verLogin(err) {
+    mostrar('vLogin', true); mostrar('vNuevo', false); mostrar('vLista', false); mostrar('nav', false);
+    $('lErr').textContent = err || '';
+  }
+  $('bLogin').onclick = function () {
+    var a = { usuario: $('lUser').value.trim(), pin: $('lPin').value.trim() };
+    if (!a.usuario || !a.pin) { $('lErr').textContent = 'Escribe tu usuario y PIN.'; return; }
+    $('bLogin').disabled = true;
+    llamar('iniciarSesion', a).then(function (r) {
+      auth = { usuario: r.usuario, pin: a.pin }; guardarAuth(auth); entrar(r);
+    }).catch(function (e) { $('lErr').textContent = e; }).then(function () { $('bLogin').disabled = false; });
+  };
+  function entrar(r) {
+    listas = r.listas; consejos = r.consejos; auth.usuario = r.usuario;
+    $('userTxt').textContent = 'Usuario: ' + r.usuario + ' (fijo en este celular)';
+    mostrar('vLogin', false); mostrar('nav', true);
+    prepararFormulario();
+    pestana('nuevo');
+    cargarLista();
+  }
+
+  /* ---- nuevo ---- */
+  function prepararFormulario() {
+    $('nNombre').value = ''; $('nTel').value = ''; $('nCiudad').value = ''; $('nCajas').value = ''; $('nNotas').value = '';
+    pintarChips('nTipo', listas.Tipo, 'Cliente');
+    pintarChips('nTemp', listas.Temperatura, 'Tibio');
+    pintarChips('nOrigen', listas.Origen, '');
+    pintarChips('nProducto', listas.Producto, '');
+    pintarChips('nObj', listas['Objeción'], '');
+    pintarChips('nPaquete', listas.Paquete.filter(function (p) { return p !== 'Ninguno'; }), '');
+    pintarChips('nPierna', listas.Pierna, piernaSugerida());
+    llenarSelect('nEstado', listas.Estado, 'Contactado');
+    $('nSeg').value = sumarDias(DIAS.Tibio);
+    $('nSug').textContent = textoSugerencia();
+    mostrar('nSocio', false);
+    $('nTemp').onchange = function () { var t = valorChip('nTemp'); if (DIAS[t]) $('nSeg').value = sumarDias(DIAS[t]); };
+    $('nEstado').onchange = function () {
+      var es = $('nEstado').value;
+      mostrar('nSocio', es === 'Socio');
+      if (CERRADOS.indexOf(es) >= 0) $('nSeg').value = es === 'Cliente' ? sumarDias(30) : '';
+    };
+  }
+  $('bGuardar').onclick = function () {
+    var d = {
+      nombre: $('nNombre').value.trim(), whatsapp: $('nTel').value, tipo: valorChip('nTipo'),
+      temperatura: valorChip('nTemp'), estado: $('nEstado').value, seguimiento: $('nSeg').value,
+      ciudad: $('nCiudad').value, origen: valorChip('nOrigen'), producto: valorChip('nProducto'),
+      objecion: valorChip('nObj'), cajas: $('nCajas').value, notas: $('nNotas').value,
+      paquete: $('nEstado').value === 'Socio' ? valorChip('nPaquete') : '',
+      pierna: $('nEstado').value === 'Socio' ? valorChip('nPierna') : ''
+    };
+    if (!d.nombre) { toast('Escribe el nombre'); $('nNombre').focus(); return; }
+    if (d.estado === 'Socio' && (!d.paquete || !d.pierna)) { toast('Elige el paquete y la pierna'); return; }
+    $('bGuardar').disabled = true;
+    llamar('agregarProspecto', auth, d).then(function (r) {
+      toast('Guardado: ' + d.nombre);
+      prepararFormulario();
+      $('nTip').textContent = 'Siguiente paso: ' + r.consejo; mostrar('nTip', !!r.consejo);
+      cargarLista();
+    }).catch(function (e) { toast(e); }).then(function () { $('bGuardar').disabled = false; });
+  };
+
+  /* ---- lista ---- */
+  function vencido(p) { return p.seguimiento && p.seguimiento <= datos.hoy && CERRADOS.indexOf(p.estado) < 0; }
+  function cargarLista() {
+    llamar('misProspectos', auth).then(function (r) {
+      datos = r;
+      var n = datos.lista.filter(vencido).length;
+      $('cuenta').textContent = n; mostrar('cuenta', n > 0);
+      $('nSug').textContent = textoSugerencia();
+      pintarLista();
+    }).catch(function (e) { toast(e); });
+  }
+  var FILTROS = ['Hoy', 'Todos', 'En proceso', 'Clientes', 'Socios', 'Rechazó / No volvió'];
+  function pintarFiltros() {
+    $('filtros').innerHTML = '';
+    FILTROS.forEach(function (f) {
+      var b = document.createElement('button');
+      b.className = 'chip' + (f === filtro ? ' on' : ''); b.textContent = f;
+      b.onclick = function () { filtro = f; pintarLista(); };
+      $('filtros').appendChild(b);
+    });
+  }
+  function pasaFiltro(p) {
+    if (filtro === 'Hoy') return vencido(p);
+    if (filtro === 'En proceso') return CERRADOS.indexOf(p.estado) < 0;
+    if (filtro === 'Clientes') return p.estado === 'Cliente';
+    if (filtro === 'Socios') return p.estado === 'Socio';
+    if (filtro === 'Rechazó / No volvió') return p.estado === 'Rechazó' || p.estado === 'No volvió';
+    return true;
+  }
+  function pintarLista() {
+    pintarFiltros();
+    var q = $('buscar').value.trim().toLowerCase();
+    var items = datos.lista.filter(pasaFiltro).filter(function (p) { return !q || String(p.nombre).toLowerCase().indexOf(q) >= 0; })
+      .sort(function (a, b) { return (a.seguimiento || '9999') < (b.seguimiento || '9999') ? -1 : 1; });
+    if (!items.length) {
+      $('lista').innerHTML = '<div class="vacio">' + (filtro === 'Hoy' ? 'No tienes seguimientos pendientes hoy.' : 'No hay prospectos aquí.') + '</div>';
+      return;
+    }
+    $('lista').innerHTML = items.map(function (p) {
+      var extra = p.estado === 'Socio' ? ' · ' + esc(p.paquete) + ' · pierna ' + esc(p.pierna).toLowerCase() :
+        (p.estado === 'Cliente' && p.cajas ? ' · ' + esc(p.cajas) + ' cajas/mes' : '');
+      return '<div class="card' + (vencido(p) ? ' vencido' : '') + '">' +
+        '<div class="fila"><div><h3>' + esc(p.nombre) + '</h3>' +
+        '<div class="meta">' + esc(p.temperatura || 'Sin interés marcado') + extra + '</div>' +
+        '<div class="meta">Seguimiento: <b>' + fechaCorta(p.seguimiento) + '</b></div></div>' +
+        '<span class="estado">' + esc(p.estado) + '</span></div>' +
+        '<div class="acciones">' +
+        (p.whatsapp ? '<button class="sec" data-wa="' + esc(p.id) + '">WhatsApp</button>' : '') +
+        '<button class="sec" data-act="' + esc(p.id) + '">Actualizar</button></div></div>';
+    }).join('');
+    Array.prototype.forEach.call($('lista').querySelectorAll('[data-act]'), function (b) { b.onclick = function () { abrir(b.getAttribute('data-act')); }; });
+    Array.prototype.forEach.call($('lista').querySelectorAll('[data-wa]'), function (b) { b.onclick = function () { whatsapp(b.getAttribute('data-wa')); }; });
+  }
+  $('buscar').oninput = pintarLista;
+
+  function buscarP(id) { return datos.lista.filter(function (p) { return p.id === id; })[0]; }
+  function whatsapp(id) {
+    var p = buscarP(id); if (!p) return;
+    var n = String(p.whatsapp).replace(/\D/g, '');
+    if (n.length === 10 && n.charAt(0) === '3') n = '57' + n;
+    var nombre = String(p.nombre).split(' ')[0];
+    var msg;
+    if (p.estado === 'Por contactar') msg = 'Hola ' + nombre + ', ¿cómo vas? Estoy tomando un café con ganoderma que me ha gustado mucho y te quiero regalar un sobre para que lo pruebes. ¿Cuándo te queda bien que te lo lleve?';
+    else if (p.estado === 'Muestra entregada') msg = 'Hola ' + nombre + ', ¿qué tal te pareció el café que te dejé? Quedo pendiente de lo que opines.';
+    else if (p.estado === 'Cliente') msg = 'Hola ' + nombre + ', ¿cómo vas con el café? Te escribo para saber si te separo tu caja de este mes.';
+    else if (p.tipo === 'Socio') msg = 'Hola ' + nombre + ', ¿pudiste pensar en lo que hablamos del negocio? Si tienes dudas, con gusto te las resuelvo.';
+    else msg = 'Hola ' + nombre + ', ¿cómo estás? Quería saber cómo vas.';
+    window.open('https://wa.me/' + n + '?text=' + encodeURIComponent(msg), '_blank');
+  }
+
+  /* ---- actualizar ---- */
+  function abrir(id) {
+    var p = buscarP(id); if (!p) return;
+    actual = p;
+    $('mNombre').textContent = p.nombre;
+    $('mInfo').textContent = (p.tipo || '') + (p.ultimo ? ' · último contacto ' + fechaCorta(p.ultimo) : '');
+    llenarSelect('mEstado', listas.Estado, p.estado);
+    pintarChips('mPaquete', listas.Paquete.filter(function (x) { return x !== 'Ninguno'; }), p.paquete);
+    pintarChips('mPierna', listas.Pierna, p.pierna || piernaSugerida());
+    pintarChips('mTemp', listas.Temperatura, p.temperatura);
+    pintarChips('mObj', listas['Objeción'], p.objecion);
+    $('mSeg').value = p.seguimiento || '';
+    $('mCajas').value = p.cajas || '';
+    $('mNota').value = '';
+    $('mSug').textContent = textoSugerencia();
+    $('mTip').textContent = consejos[p.estado] ? 'Siguiente paso: ' + consejos[p.estado] : '';
+    var cambiarEstado = function () {
+      var es = $('mEstado').value;
+      mostrar('mSocio', es === 'Socio'); mostrar('mCli', es === 'Cliente');
+      $('mTip').textContent = consejos[es] ? 'Siguiente paso: ' + consejos[es] : '';
+    };
+    $('mEstado').onchange = function () {
+      cambiarEstado();
+      var es = $('mEstado').value;
+      if (es === 'Cliente') $('mSeg').value = sumarDias(30);
+      else if (es === 'Rechazó' || es === 'No volvió' || es === 'Socio') $('mSeg').value = '';
+      else { var t = valorChip('mTemp'); $('mSeg').value = sumarDias(DIAS[t] || 3); }
+    };
+    $('mTemp').onchange = function () { var t = valorChip('mTemp'); if (DIAS[t] && CERRADOS.indexOf($('mEstado').value) < 0) $('mSeg').value = sumarDias(DIAS[t]); };
+    cambiarEstado();
+    $('modal').classList.add('abierto');
+  }
+  $('mCerrar').onclick = function () { $('modal').classList.remove('abierto'); };
+  $('bActualizar').onclick = function () {
+    if (!actual) return;
+    var es = $('mEstado').value;
+    var c = { estado: es, temperatura: valorChip('mTemp'), seguimiento: $('mSeg').value, objecion: valorChip('mObj'), nota: $('mNota').value };
+    if (es === 'Socio') {
+      c.paquete = valorChip('mPaquete'); c.pierna = valorChip('mPierna');
+      if (!c.paquete || !c.pierna) { toast('Elige el paquete y la pierna'); return; }
+    }
+    if (es === 'Cliente') c.cajas = $('mCajas').value;
+    $('bActualizar').disabled = true;
+    llamar('actualizarProspecto', auth, actual.id, c).then(function () {
+      toast('Actualizado'); $('modal').classList.remove('abierto'); cargarLista();
+    }).catch(function (e) { toast(e); }).then(function () { $('bActualizar').disabled = false; });
+  };
+
+  /* ---- pestanas ---- */
+  function pestana(cual) {
+    mostrar('vNuevo', cual === 'nuevo'); mostrar('vLista', cual === 'lista');
+    $('tNuevo').classList.toggle('on', cual === 'nuevo'); $('tLista').classList.toggle('on', cual === 'lista');
+    if (cual === 'lista') pintarLista();
+    window.scrollTo(0, 0);
+  }
+  $('tNuevo').onclick = function () { pestana('nuevo'); };
+  $('tLista').onclick = function () { pestana('lista'); cargarLista(); };
+
+  if (typeof google === 'undefined' || !google.script) {
+    document.querySelector('main').innerHTML = '<div class="card"><h3 style="margin-top:0">Abre la app desde su enlace</h3>' +
+      '<p class="meta">Este archivo no funciona abierto directamente. En Apps Script ve a Implementar &gt; Administrar implementaciones ' +
+      'y abre la URL de la aplicación web (termina en /exec).</p></div>';
+  } else {
+    iniciar();
+  }
+</script>
+</body>
+</html>
