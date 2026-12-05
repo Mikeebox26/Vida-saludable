@@ -19,14 +19,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
 
       - name: Compilar
-        run: gradle :app:assembleDebug --no-daemon
+        run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: Renombrar APK
         run: cp app/build/outputs/apk/debug/app-debug.apk GanoTracker.apk
